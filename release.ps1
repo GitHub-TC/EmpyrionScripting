@@ -56,7 +56,10 @@ function Update-TextFile($path, $patterns) {
   $bytes  = [IO.File]::ReadAllBytes($path)
   $hadBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
   $text   = [IO.File]::ReadAllText($path)
-  foreach ($p in $patterns) { $text = [regex]::Replace($text, $p[0], $p[1]) }
+  foreach ($p in $patterns) {
+    if ($p -isnot [array] -or $p.Count -ne 2) { Fail "Interner Fehler: Muster-Paare falsch uebergeben fuer $path (Element: '$p')." }
+    $text = [regex]::Replace($text, $p[0], $p[1])
+  }
   [IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($hadBom)))
 }
 
@@ -147,11 +150,12 @@ if ($DryRun) {
   Info 'DryRun: AssemblyInfo.cs und EmpyrionScripting_Info.yaml werden nicht geaendert.'
 } else {
   Update-TextFile $assemblyInfo @(
-    @('(?<=\[assembly: AssemblyVersion\(")[\d.]+(?="\])',    "$newVersion.0"),
-    @('(?<=\[assembly: AssemblyFileVersion\(")[\d.]+(?="\])', "$newVersion.0")
+    @('(?<=\[assembly: AssemblyVersion\(")[\d.]+(?="\)\])',    "$newVersion.0"),
+    @('(?<=\[assembly: AssemblyFileVersion\(")[\d.]+(?="\)\])', "$newVersion.0")
   )
+  # @( @(...) ) mit NUR EINEM Paar flattet in PowerShell die Innenliste -> Unary-Comma erzwingt Verschachtelung.
   Update-TextFile $infoYaml @(
-    @('(?m)^Version: .*$'  , "Version: $newVersion")
+    , @('(?m)^Version: .*$'  , "Version: $newVersion")
   )
   git add $assemblyInfo $infoYaml
   git commit -m "Release $newVersion" | Out-Null
