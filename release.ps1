@@ -215,7 +215,10 @@ git push origin $branch
 git push origin $newVersion
 
 Step 'GitHub Release'
-gh release create $newVersion $zipPath --title $Name --notes-file $notesPath --target $branch
+# ZIP-Upload vom Temp-Verzeichnis: gh-Lesefehler auf gemappten/Netz-Laufwerken (Z:) und Pfade mit '#' vermeiden.
+$tmpZip = Join-Path ([IO.Path]::GetTempPath()) 'EmpyrionScripting.zip'
+Copy-Item $zipPath $tmpZip -Force
+gh release create $newVersion $tmpZip --title $Name --notes-file $notesPath --target $branch
 if ($LASTEXITCODE -ne 0) { Fail 'gh release create fehlgeschlagen (ZIP/Tag erstellt).' }
 
 Step 'Fertig'
