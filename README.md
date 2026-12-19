@@ -23,6 +23,7 @@
 - [Automatisierung: Verschieben & Befüllen](#automatisierung-verschieben--befüllen)
 - [Lichter steuern](#lichter-steuern)
 - [Geräte steuern](#geräte-steuern)
+- [Entitätszugriff](#entitätszugriff)
 - [Signale](#signale)
 - [Teleporter-Steuerung](#teleporter-steuerung)
 - [Chat & Teleport](#chat--teleport)
@@ -38,6 +39,8 @@
 - [Konfiguration & Performance](#konfiguration--performance)
 - [Vordefinierte ID-Listen](#vordefinierte-id-listen)
 - [Erz- und Barren-IDs](#erz--und-barren-ids)
+- [Technische Referenz](#technische-referenz)
+- [Helper-Referenz (vollständig)](#helper-referenz-vollständig)
 
 ---
 
@@ -218,10 +221,14 @@ EmpyrionScripting nutzt [Handlebars.Net](https://github.com/rexm/Handlebars.Net)
 | Syntax | Bedeutung |
 |--------|-----------| 
 | `{{Variable}}` | Gibt den Wert einer Variable aus |
-| `{{#block}}...{{/block}}` | Block-Helper (Schleife oder Bedingung) |
-| `{{#block}}...{{else}}...{{/block}}` | Block mit Alternativ-Zweig |
-| `{{helper arg1 arg2}}` | Helper mit Parametern |
+| `{{#if cond}}...{{else}}...{{/if}}` | Handlebars-Builtin: Bedingung |
+| `{{#each list}}...{{/each}}` | Handlebars-Builtin: Schleife |
+| `{{helper arg1 arg2}}` | Inline-Helper mit Parametern |
+| `{{#helper arg1 arg2}}...{{else}}...{{/helper}}` | Block-Helper mit Alternativ-Zweig |
+| `{{#block E.S x y z}}...{{/block}}` | EmpyrionScripting-Helper: Block an Strukturposition (x,y,z) lesen; der Body wird mit dem BlockData als Kontext gerendert |
 | `@root.Data.key` | Auf gespeicherte Daten zugreifen |
+
+> ⚠️ **Wichtig – Inline- vs. Block-Helfer:** Block-Helfer müssen immer mit Abschluss-Tag geschrieben werden (`{{#helfer …}}…{{/helfer}}`) und können **nicht** in Subexpressions `( … )` verwendet werden (Compile-Fehler). Inline-Helfer werden ohne Abschluss geschrieben und sind in `( … )` verwendbar.
 
 ---
 
@@ -281,11 +288,13 @@ Alle Items auf dem Schiff:
 
 ### Items abrufen und weiterverarbeiten: `getitems`
 
-Gibt eine Liste zurück, die mit anderen Befehlen weiterverarbeitet werden kann:
+`getitems` übergibt alle gefundenen Items als **Array** an den Block – wie bei `itemlistarray` werden sie mit `{{#each this}}` iteriert:
 
 ```
 {{#getitems E.S 'Lager1;Lager2'}}
+{{#each this}}
 {{Count}}x {{i18n Key}}
+{{/each}}
 {{/getitems}}
 ```
 
@@ -331,15 +340,50 @@ Targets:LCD Inventar sortiert
 {{/orderedeach}}
 ```
 
-> `-Count` = absteigend, `+Count` = aufsteigend. Mehrere Felder: `'-Count,+Key'`
+> `-Count` = absteigend, `+Count` = aufsteigend. Mehrere Felder: `'-Count,+Key'` (mit `;` oder `,` trennen). Bei `orderedeach` ist das Vorzeichen **Pflicht** – ein Feld ohne Vorzeichen wird nicht gefunden, stattdessen läuft der `{{else}}`-Block. Ein optionales drittes Argument wird ignoriert – die Richtung immer über das Vorzeichen angeben.
+
+### Sortieren mit `sortedeach`, `sort` und `order`
+
+| Helper | Kontext im Block | Sortierung |
+|--------|------------------|------------|
+| `sortedeach` | ein Element nach dem anderen | ein oder mehrere Felder (`'+Feld'`/`'-Feld'`, Vorzeichen optional) |
+| `sort` | das gesamte sortierte Array | ein oder mehrere Felder (Vorzeichen optional) |
+| `orderedeach` | ein Element nach dem anderen | mehrere Felder (Vorzeichen Pflicht) |
+| `order` | das gesamte sortierte Array | mehrere Felder (Vorzeichen Pflicht) |
+
+```
+{{#sortedeach E.S.Items '-Count'}}         ← pro Element, absteigend nach Menge
+{{Count}}x {{i18n Key}}
+{{/sortedeach}}
+
+{{#sort E.S.Items 'Key'}}                  ← Array auf einmal, aufsteigend nach Name
+{{#each this}}
+{{Count}}x {{i18n Key}}
+{{/each}}
+{{/sort}}
+
+{{#order E.S.Items '-Count,+Key'}}         ← erst Menge absteigend, dann Name
+{{#each this}}
+{{Count}}x {{i18n Key}}
+{{/each}}
+{{/order}}
+```
+
+> Leere Listen oder ein nicht vorhandenes Sortierfeld führen zum `{{else}}`-Block. `sortedeach`/`sort` sortieren nach einem oder mehreren Feldern (Felder ohne Vorzeichen werden aufsteigend sortiert; ein drittes Argument `true` kehrt die Reihenfolge vorzeichenloser Felder um). Für die Sortierung nach Item-ID-Listen ist `orderbylist` die bessere Wahl.
 
 ### Items nach ID sortieren: `orderbylist`
 
+`orderbylist` sortiert eine Liste nach einer vorgegebenen ID-Reihenfolge (Bereiche wie `4296-4302` möglich) und übergibt sie als **Array** – die Einzelitems sind mit `{{#each this}}` erreichbar:
+
 ```
 {{#orderbylist E.S.Items '4297;4298;4299'}}
+{{#each this}}
 {{Count}}x {{i18n Key}}
+{{/each}}
 {{/orderbylist}}
 ```
+
+Items ohne Treffer in der ID-Liste rutschen ans Ende; ist die Liste leer, läuft der `{{else}}`-Block.
 
 ### Items als Array filtern: `itemlistarray`
 
@@ -391,13 +435,15 @@ Weniger als 100 vorhanden.
 
 | Operator | Bedeutung | Beispiel |
 |----------|-----------|---------|
-| `eq` oder `=` | Gleich | `{{#test Name eq 'IronOre'}}` |
-| `neq` oder `!=` | Ungleich | `{{#test Count neq 0}}` |
-| `leq` oder `<=` | Kleiner oder gleich | `{{#test Count leq 1000}}` |
-| `le` oder `<` | Kleiner | `{{#test Count le 100}}` |
-| `geq` oder `>=` | Größer oder gleich | `{{#test Count geq 500}}` |
-| `ge` oder `>` | Größer | `{{#test TankFuel ge 50}}` |
-| `in` | In einer Liste | `{{#test Id in '4297,4298'}}` |
+| `eq` | Gleich | `{{#test Name eq 'IronOre'}}` |
+| `neq` | Ungleich | `{{#test Count neq 0}}` |
+| `leq` | Kleiner oder gleich | `{{#test Count leq 1000}}` |
+| `le` | Kleiner (strikt) | `{{#test Count le 100}}` |
+| `geq` | Größer oder gleich | `{{#test Count geq 500}}` |
+| `ge` | Größer (strikt) | `{{#test TankFuel ge 50}}` |
+| `in` | In einer Liste (Trenner `, ; # +`; Bereiche wie `4296-4302`) | `{{#test Id in '4297,4298'}}` |
+
+> ⚠️ Verwende nur die Wortformen: Quotierte Symbole (`'=='`, `'!='`, `'<='`, `'>='`, `'<'`, `'>'`) werden von `test` akzeptiert, unquotierte Symbole wie `=`, `!=`, `<=`, `>=`, `<` oder `>` dagegen vom Handlebars-Parser nicht korrekt verarbeitet (Compile-Fehler oder falsche Argumente). Operatoren bei `math`/`calc` müssen dagegen immer **quotiert** werden (z.B. `'*'`).
 
 **Bereichsprüfung mit `in`:**
 
@@ -431,12 +477,20 @@ Niedrige Bestände:
 
 ### `if` und `ok`
 
+`if` und `ok` sind identisch (Alias-Namen): Bei einem „wahren“ Wert wird der Block ausgeführt; leere Werte, `false` und die Zahl `0` lösen `{{else}}` aus. Sie nehmen genau **ein** Argument an; jeder andere nicht-leere Text zählt als wahr.
+
 ```
 {{#if E.S.Pilot.Id}}
 Pilot: {{E.S.Pilot.Name}}
 {{else}}
 Kein Pilot an Bord
 {{/if}}
+
+{{#ok E.S.Pilot.Id}}
+Pilot: {{E.S.Pilot.Name}}
+{{else}}
+Kein Pilot an Bord
+{{/ok}}
 ```
 
 ### Negation: `not`
@@ -447,13 +501,19 @@ Kein Pilot an Bord
 {{/if}}
 ```
 
+> `not` ist ein Inline-Helper und funktioniert nur bei boolschen Werten und Zahlen (`0` → `True`, `1` → `False`, leer → `True`). Andere, nicht-nummerische Texte führen zu **leerer Ausgabe** (ohne Fehlermeldung); `{{#not}}…{{/not}}` als Block gibt es nicht.
+
 ### Reguläre Ausdrücke: `regex`
 
 ```
 {{#regex Name 'Iron.*'}}
 Gefunden: {{.}}
+{{else}}
+Kein Treffer
 {{/regex}}
 ```
+
+> `regex` nimmt genau zwei Argumente an (Text, Muster). Der Kontext in **beiden** Zweigen ist das Match-Objekt: `{{.}}` bzw. `{{Value}}` = der gefundenen Text, `{{Index}}` = Fundstelle. `{{else}}` läuft bei fehlendem Treffer. Der Zugriff auf Gruppen (`{{Groups}}`) ist im Template nicht möglich (der Template-Engine unterstützt keine Indexer-Properties).
 
 ---
 
@@ -486,22 +546,24 @@ Targets:LCD Inventar
 {{/scroll}}
 ```
 
-Parameter: `{{#scroll AnzahlZeilen VerzögerungSekunden [SchrittweiteZeilen]}}`
+Parameter: `{{#scroll AnzahlZeilen VerzögerungZyklen [SchrittweiteZeilen]}}`
 
 ```
-{{#scroll 5 2 2}}    ← 5 sichtbare Zeilen, 2 Sekunden Pause, 2 Zeilen pro Schritt
+{{#scroll 5 2 2}}    ← 5 sichtbare Zeilen, 2 Zyklen Pause, 2 Zeilen pro Schritt
 ```
+
+> `scroll` rollt nur, wenn der Block mehr Zeilen liefert als `AnzahlZeilen`.
 
 ### Intervalle: `intervall`
 
-Wechselt zwischen Inhalten in einem Zeitintervall (in Sekunden):
+Wechselt zwischen Inhalten nach einer festen Anzahl **Skript-Zyklen** (kein Zeitwert – bei InGame-Skripten dauert ein Zyklus ca. 1 Sekunde, bei SaveGame-Skripten ca. 10 Sekunden):
 
 ```
 Targets:LCD Status
 {{#intervall 5}}
-Inhalt A (5 Sekunden)
+Inhalt A (5 Zyklen lang)
 {{else}}
-Inhalt B (5 Sekunden)
+Inhalt B (5 Zyklen lang)
 {{/intervall}}
 ```
 
@@ -543,9 +605,11 @@ Kühlschrank 2:
 
 ```
 {{fontsize 8}}     ← Klein
-{{fontsize 15}}    ← Mittel (Standard)
+{{fontsize 15}}    ← Mittel
 {{fontsize 25}}    ← Groß
 ```
+
+> `fontsize` nimmt genau ein Argument an und wirkt auf das gesamte folgende Script; ein Standardwert wird vom Mod nicht gesetzt (ohne Aufruf gilt die Standardgröße des Spiels).
 
 ### Fortschrittsbalken: `bar`
 
@@ -554,6 +618,8 @@ Kühlschrank 2:
 {{bar TankFuel 0 1000 20 '█' '░'}}     ← Mit eigenen Füll-/Hintergrundzeichen
 {{bar Count 0 500 15 '|' '-' 'r'}}     ← Rechtsbündig ('r')
 ```
+
+> ⚠️ `min` wird nicht als Nullpunkt behandelt: Die Füllmenge berechnet sich aus dem Wert geteilt durch die Spanne `max-min` – `{{bar Value 10 20 10}}` füllt einen 10-Zeichen-Balken bei `Value = 15` komplett, und Werte außerhalb `min..max` ergeben einen leeren bzw. vollen Balken. Standardzeichen: `█` (Füllung) und `░` (Hintergrund).
 
 ### Praxisbeispiel: Blinkalarm bei niedrigem Treibstoff
 
@@ -572,6 +638,10 @@ Targets:LCD Alarm
 
 ### Schrittweise Anzeige: `steps`
 
+`steps` ist keine Schleife: Pro Skript-Zyklus wird genau **ein** Wert ausgegeben (`{{this}}`), danach wandert der Zähler weiter – nach allen Zyklen beginnt die Folge wieder von vorn. `Schritt` und `Verzögerung` sind optional: `{{#steps Start Ende}}` (1 Schritt pro Zyklus) oder `{{#steps Start Ende Schritt VerzögerungZyklen}}` – die Schrittweite pro Zyklus ist `Schritt`/`VerzögerungZyklen`.
+
+> ⚠️ Die Ausgabe erfolgt durch Ganzzahldivision: `(1 + i·Schritt)/VerzögerungZyklen` (aufsteigend, `i` = 0, 1, 2 …). Bei aufsteigenden Läufen beeinflusst der Startwert die Ausgabe nicht, und der letzte Wert kann `Ende` um bis zu einen Schritt überschreiten – das Beispiel `0 100 10 2` liefert daher `0, 5, 10 … 105`.
+
 ```
 {{#steps 0 100 10 2}}
 Fortschritt: {{this}}%
@@ -580,8 +650,10 @@ Fortschritt: {{this}}%
 
 ### Zufallswerte: `random`
 
+Gibt pro Zyklus eine zufällige ganze Zahl im Bereich `Start` (einschließlich) bis `Ende` (ausschließlich). Für ein Würfelergebnis daher `1 7` verwenden:
+
 ```
-{{#random 1 6}}
+{{#random 1 7}}
 Würfelergebnis: {{this}}
 {{/random}}
 ```
@@ -592,21 +664,23 @@ Würfelergebnis: {{this}}
 
 ### Grundrechenarten: `math` und `calc`
 
-`math` gibt das Ergebnis direkt aus. `calc` kann inline in anderen Ausdrücken verwendet werden:
+`math` ist ein **Block-Helper**: Das Ergebnis liegt im Block-Kontext und wird dort mit `{{.}}` ausgegeben. `calc` ist ein Inline-Helper, der das Ergebnis direkt schreibt und in Subexpressions `( … )` verwendet werden kann. **Operatoren müssen immer quotiert werden** – `*`, `/` und `%` ohne Anführungszeichen verschwinden im Handlebars-Parser. Pro Aufruf ist genau **ein Operator** möglich; für mehrere Rechen schritte die Aufrufe verschachteln.
 
 ```
-{{math Count * 5}}                          ← Ausgabe: Ergebnis
-{{math TankFuel / TankFuelMax 2}}           ← Division, 2 Nachkommastellen
-{{bar (calc TankFuel / TankMax * 100) 0 100 20}}   ← calc inline
+{{#math Count '*' 5}}{{.}}{{/math}}                    ← Ergebnis als Text
+{{#math TankFuel '/' TankFuelMax 2}}{{.}}{{/math}}     ← Division, 2 Nachkommastellen
+{{bar (calc (calc TankFuel '/' TankMax 4) '*' 100) 0 100 20}}   ← zwei calc-Aufrufe verschachtelt
 ```
 
 | Operator | Bedeutung |
 |----------|-----------|
-| `+` | Addition |
-| `-` | Subtraktion |
-| `*` | Multiplikation |
-| `/` | Division |
-| `%` | Modulo |
+| `'+'` | Addition |
+| `'-'` | Subtraktion |
+| `'*'` | Multiplikation |
+| `'/'` | Division |
+| `'%'` | Modulo |
+
+> ⚠️ Zahlenausgaben folgen der eingestellten Systemkultur (z.B. `0,25` bei de-DE). Liest ein Helper das Ergebnis einer Subexpression (z.B. `(calc …)` in `math`), wird das Dezimaltrennzeichen ignoriert – `0,25` wird zu `25`. Verwende für Zwischenwerte eine höhere `calc`-Genauigkeit (z.B. 4 Nachkommastellen).
 
 ### Weitere Mathematik-Funktionen
 
@@ -614,30 +688,34 @@ Würfelergebnis: {{this}}
 {{min A B}}       ← Kleinerer Wert der beiden
 {{max A B}}       ← Größerer Wert der beiden
 {{abs Value}}     ← Absoluter Wert
-{{int Value}}     ← Ganzzahliger Anteil (Abrunden)
+{{int Value}}     ← Ganzzahliger Anteil (Richtung Null gerundet)
 ```
 
 ### Distanz: `distance`
 
 ```
-{{distance PosA PosB}}            ← Distanz zwischen zwei Vektoren
-{{distance PosA PosB '0.0'}}      ← Mit Formatstring (eine Nachkommastelle)
+{{distance PosA PosB}}              ← Distanz zwischen zwei Vektoren
+{{distance PosA PosB '{0:0.0}'}}    ← Mit Formatstring (muß {0} enthalten; eine Nachkommastelle)
 ```
 
 ### Vektoren: `vector`
 
+`vector` ist ein Block-Helper und braucht genau drei Zahlen als Argumente. Der Vektor liegt im Block-Kontext und wird dort über `{{x}}`, `{{y}}` und `{{z}}` (Groß-/Kleinschreibung gleichgültig) ausgegeben:
+
 ```
-{{#use (vector 100 200 300)}}
-Mein Vektor: {{X}} / {{Y}} / {{Z}}
-{{/use}}
+{{#vector 100 200 300}}
+Mein Vektor: {{x}} / {{y}} / {{z}}
+{{/vector}}
 ```
 
 ### Spielzeit: `gameticks`
 
+`gameticks` ist kein Function-Helper, sondern ein Datenwert des Script-Kontexts (`root.GameTicks`) – er gibt die Spieldauer in Ticks aus (20 Ticks = 1 Sekunde):
+
 ```
 Spielzeit: {{gameticks}} Ticks
-= {{math gameticks / 20 0}} Sekunden
-= {{math gameticks / 1200 1}} Minuten
+= {{#math gameticks '/' 20 0}}{{.}}{{/math}} Sekunden
+= {{#math gameticks '/' 1200 1}}{{.}}{{/math}} Minuten
 ```
 
 ---
@@ -649,18 +727,25 @@ Spielzeit: {{gameticks}} Ticks
 Verschiebt Items von einem Container in einen anderen (innerhalb oder zwischen Strukturen):
 
 ```
-{{move Item @root.E.S 'Ziellager'}}
-{{move Item @root.E.S 'Ziellager' 500}}    ← Maximal 500 im Zielcontainer lassen
+{{#move Item @root.E.S 'Ziellager'}}
+{{Count}}x Item {{Id}}: {{Source}} → {{Destination}}
+{{/move}}
+
+{{#move Item @root.E.S 'Ziellager' 500}}{{/move}}   ← Maximal 500 im Zielcontainer lassen
 ```
+
+`move` ist ein Block-Helper: Der Block wird pro ausgeführter Verschiebung einmal gerendert und liefert die Move-Info (`Count`, `Id`, `Source`, `Destination`). `{{else}}` läuft, wenn nichts verschoben wurde.
 
 ### Tanks befüllen: `fill`
 
 Füllt Treibstoff-, O2- oder Pentaxid-Tanks auf:
 
 ```
-{{fill Item @root.E.S 'FuelTank'}}        ← Auf 100% auffüllen
-{{fill Item @root.E.S 'FuelTank' 80}}     ← Maximal auf 80% auffüllen
+{{#fill Item @root.E.S 'Fuel'}}{{/fill}}          ← Auf 100% auffüllen
+{{#fill Item @root.E.S 'Fuel' 80}}{{/fill}}       ← Maximal auf 80% auffüllen
 ```
+
+> Gültige Tanktypen: `'Oxygen'`, `'Fuel'` oder `'Pentaxid'`. Der 4. Parameter (Füllstandsgrenze 0–100) ist optional. Im Block liegt pro Auffüllung die Move-Info als Kontext.
 
 **Praxisbeispiel: Automatische Treibstoff-Auffüllung**
 
@@ -669,7 +754,7 @@ Targets:LCD Tankstatus
 === Tankstatus ===
 {{#items E.S 'Versorgungscontainer'}}
 {{#test Key eq 'EnergyCell'}}
-{{fill this @root.E.S 'Haupttank'}}
+{{#fill this @root.E.S 'Fuel'}}{{/fill}}
 Treibstoff wird nachgefüllt…
 {{/test}}
 {{/items}}
@@ -677,24 +762,38 @@ Treibstoff wird nachgefüllt…
 
 ### Struktur abbauen: `deconstruct`
 
-Baut eine Struktur ab und befördert die Teile in einen Container:
+Baut eine **fremde** Struktur blockweise ab und legt die Teile in Container der eigenen Struktur:
 
 ```
-{{deconstruct Entity 'Schrottlager'}}
+{{#entitybyname 'Zielstruktur'}}
+{{#deconstruct this 'Schrottlager'}}
+Bearbeitet: {{CheckedBlocks}} / {{TotalBlocks}} Blöcke – Entfernt: {{RemovedBlocks}}
+{{/deconstruct}}
+{{/entitybyname}}
 ```
 
-> ⚠️ Der Kern der Struktur muss `Core-Destruct-[ID]` heißen (ID = Entity-ID der Struktur).  
-> Kosten: Standard 100 Geldkarten pro 10 Blöcke (`DeconstructSalary` in Configuration.json).
+- `Entity`: Entity-Daten der Zielstruktur (z.B. aus `{{#entitybyname}}` oder `{{#entitiesbyid}}`) – die eigene Struktur wird nie abgebaut
+- `Zielcontainer`: Ziel-Container der **eigenen** Struktur (Wildcards und mehrere Namen erlaubt)
+- Optional 3. Parameter: alternativer Kern-Präfix (Standard `Core-Destruct`; in Elevated Scripts stattdessen eine numerische Entity-ID – sie muss der Entity-ID der Zielstruktur entsprechen, dann ist kein benannter Kern nötig)
+- Optional 4. Parameter: Item-IDs, die ersatzlos entfernt statt eingelagert werden (`'4297,4298-4302'`)
+
+> ⚠️ Der Kern der Zielstruktur muss `Core-Destruct-[ID]` heißen (ID = Entity-ID der Zielstruktur) und in `HarvestCoreTypes` (Configuration.json) gelistet sein.  
+> Kosten: Standard 10 Geldkarten pro 10 Blöcke (`DeconstructSalary` in Configuration.json); das Gehalt wird aus dem **ersten Zielcontainer** bezahlt.  
+> Im Block liegt `ProcessBlockData` als Kontext an (`Name`, `TotalBlocks`, `CheckedBlocks`, `RemovedBlocks`, `MinPos`/`MaxPos`); der Block wird pro bearbeitetem Block-Abschnitt (zeitbegrenzt über mehrere Zyklen) gerendert. Fehlt der Zielcontainer, der Kern oder das Gehalt, läuft der `{{else}}`-Block.
 
 ### Recycling: `recycle`
 
 Wie `deconstruct`, gibt aber Rohstoffe laut Rezepten zurück:
 
 ```
-{{recycle Entity 'Recyclinglager'}}
+{{#entitybyname 'Zielstruktur'}}
+{{#recycle this 'Recyclinglager'}}
+Bearbeitet: {{CheckedBlocks}} / {{TotalBlocks}} Blöcke – Entfernt: {{RemovedBlocks}}
+{{/recycle}}
+{{/entitybyname}}
 ```
 
-> ⚠️ Kern muss `Core-Recycle-[ID]` heißen. Kosten: Standard 200 Geldkarten pro 10 Blöcke.
+> ⚠️ Kern muss `Core-Recycle-[ID]` heißen (alternativer Präfix als 3. Parameter möglich). Kosten: Standard 20 Geldkarten pro 10 Blöcke (`RecycleSalary` in Configuration.json). Kontext (`ProcessBlockData`) und `{{else}}`-Verhalten wie bei `deconstruct`. Optional 4. Parameter: Item-IDs, die ersatzlos entfernt werden (`'4297,4298-4302'`).
 
 ### Container leeren: `trashcontainer`
 
@@ -708,18 +807,34 @@ Löscht **unwiderruflich** alle Items in einem Container:
 
 ### Pflanzen ernten: `harvest`
 
+`harvest` ist ein **Block-Helper**: Der Body wird pro gefundener Pflanze mit den Ernte-Informationen der Konfiguration (`{{Name}}`, `{{DropOnHarvestId}}`, `{{DropOnHarvestCount}}`) als Kontext gerendert:
+
 ```
-{{harvest E.S Device gx gy gz}}
-{{harvest E.S Device gx gy gz true}}    ← true = tote Pflanzen ebenfalls entfernen
+{{#devices E.S 'Planter*'}}
+{{#harvest E.S this 'Zielcontainer' gx gy gz true}}
+{{Name}} geerntet
+{{else}}
+Kein Ernteergebnis oder zu wenig Gärtner-Gehalt
+{{/harvest}}
+{{/devices}}
 ```
 
-> Benötigt einen Gärtner-NPC (Crew) und Geld im Kühlschrank als Bezahlung.
+Parameter: `struktur` – `Pflanz-Gerätenamen` (Wildcards erlaubt) – **`Zielcontainer` (Pflicht)** – Gärtner-Position `gx gy gz` – optional `true` (tote Pflanzen ebenfalls entfernen, Gehalt ×100).
+
+> An der Position `gx gy gz` muss ein Block eines Gärtner-Geräts stehen; zusätzlich Geld im Zielcontainer als Bezahlung nötig (Standard 10 Geldkarten je Ernte, `GardenerSalary` in Configuration.json). Fehlende Geräte, Gärtner oder Container werden als Fehlertext ausgegeben; `{{else}}` läuft bei zu wenig Gehalt oder fehlendem Ernteergebnis.
 
 ### Pflanzen aufnehmen & wieder einpflanzen
 
 ```
-{{pickupplants E.S Device gx gy gz}}      ← Pflanzen aufnehmen
-{{replantplants E.S Target}}              ← Wieder einpflanzen (nur ohne Playfield-Wechsel!)
+{{#pickupplants E.S Device 'Zielcontainer' gx gy gz}}   ← Pflanzen aufnehmen (Gehalt ×10)
+{{Name}} aufgenommen
+{{/pickupplants}}
+
+{{#replantplants E.S 'Zielcontainer'}}                  ← Wieder einpflanzen (nutzt den Pick-up-Cache; nur ohne Playfield-Wechsel!)
+{{Id}} an {{X}}/{{Y}}/{{Z}} neu eingepflanzt
+{{else}}
+Kein Pick-up-Cache aus einem vorherigen pickupplants
+{{/replantplants}}
 ```
 
 ---
@@ -778,9 +893,11 @@ Targets:LCD LichtStatus
 
 ### Geräte nach Typ: `devicesoftype`
 
+Gültige Gerätetypen: `Container`, `AmmoCntr`, `Fridge`, `HarvestCntr`, `LCD`, `Light`, `Portal`, `Teleporter` (mehrere: `'Container;Fridge'`):
+
 ```
-{{#devicesoftype E.S 'Generator'}}
-{{setactive this false}}
+{{#devicesoftype E.S 'Light'}}
+{{lightcolor this 'ff0000'}}
 {{/devicesoftype}}
 ```
 
@@ -791,15 +908,85 @@ Targets:LCD LichtStatus
 {{setactive Device false}}    ← Ausschalten
 ```
 
-### Gerät gesperrt prüfen: `islocked`
+### Sperrstatus prüfen: `islocked`
+
+Prüft, ob ein Gerät an einer Strukturposition durch ein anderes Skript blockiert ist. Als zweites Argument wird eine **Position (x y z)** oder ein Block-Datensatz akzeptiert (z.B. `this` aus `{{#block}}` oder `{{#devices}}`) – kein Gerätename:
 
 ```
-{{#islocked E.S 'MeinContainer'}}
-Container ist gesperrt
+{{#islocked E.S 2 6 0}}
+Gerät ist gesperrt
 {{else}}
-Container ist frei
+Gerät ist frei
 {{/islocked}}
 ```
+
+---
+
+## Entitätszugriff
+
+Fremde Strukturen (und andere Entitäten des Playfields) auffinden – alle vier Helfer sind Block-Helfer und liefern `EntityData` (`Id`, `Name`, `Distance`, `Position`, …).
+
+### Entität beim Namen suchen: `entitybyname`
+
+```
+Targets:LCD Nachbarschiff
+{{#entitybyname 'Bergungsschiff'}}
+Gefunden: {{Name}} ({{Id}}), Entfernung {{Distance}}
+{{else}}
+Keine Struktur mit exakt diesem Namen in Reichweite
+{{/entitybyname}}
+```
+
+Parameter: `{{#entitybyname Name [MaxEntfernung]}}`
+- Exakter Name (keine Wildcards). Für Wildcards `entitiesbyname` verwenden.
+- `MaxEntfernung` optional: kann den Konfigurationswert `EntityAccessMaxDistance` (Standard 500) nur unterschreiten.
+- Ohne `MaxEntfernung`: Elevated-Scripts ohne Limit, alle anderen bis `EntityAccessMaxDistance`.
+- `EntityAccessMaxDistance = 0` deaktiviert die Entitäts-Tags vollständig (weder Block noch `{{else}}`).
+- Im Block ist der Kontext die gefundene Entität.
+
+### Entitäten suchen (Wildcards): `entitiesbyname`
+
+```
+{{#entitiesbyname 'Basis*'}}
+{{#each this}}
+{{Name}} ({{Id}}) – {{Distance}}
+{{/each}}
+{{/entitiesbyname}}
+```
+
+Parameter: `{{#entitiesbyname Namen [MaxEntfernung] [Typen]}}`
+- Wildcards: `*`, `Basis*`, `*station*`, Liste mit `;` oder `,` (`'Basis*;Festung*'`), Groß-/Kleinschreibung egal.
+- Kontext ist ein **Array** → mit `{{#each this}}` oder `{{#sortedeach this 'Distance'}}` verarbeiten.
+- `MaxEntfernung`: ohne Elevated max. `EntityAccessMaxDistance`; mit Elevated unbegrenzt.
+- `Typen` (z.B. `'BA;SV'`) ist **nur in Elevated-Scripts** erlaubt und durchsucht alle Entitäten des Playfields.
+
+### Entität nach ID: `entitybyid`
+
+```
+{{#entitybyid 4297}}
+{{Name}} ({{Id}}) – {{Distance}}
+{{else}}
+Nicht gefunden
+{{/entitybyid}}
+```
+
+Parameter: `{{#entitybyid ID}}` – genau ein Argument (numerisch). Kein Entfernungslimit.
+
+> ⚠️ Ein nicht-numerisches Argument überspringt den Tag komplett – weder Block noch `{{else}}` wird ausgeführt.
+
+### Entitäten nach ID: `entitiesbyid`
+
+```
+{{#entitiesbyid '4297;4299'}}
+{{#each this}}{{Name}} ({{Id}}) – {{Distance}}{{/each}}
+{{else}}
+Keine dieser Entitäten gefunden
+{{/entitiesbyid}}
+```
+
+Parameter: `{{#entitiesbyid IDs}}` – genau ein Argument, IDs mit `;` oder `,` getrennt, Wildcards möglich (`'429*'`). Kein Entfernungslimit.
+
+**Positionen umrechnen:** `{{#structtoglobalpos E.S x y z}}` (Struktur → Welt) und `{{#globaltostructpos E.S wx wy wz}}` (Welt → Struktur, vier Argumente) arbeiten mit denselben Entitäts-/Strukturdaten – siehe [Positions-Funktionen](#positions-funktionen).
 
 ---
 
@@ -809,51 +996,83 @@ Container ist frei
 
 ```
 {{#signals E.S 'Signal*'}}
-Signal: {{Name}} — Status: {{State}}
+{{#each this}}
+Signal: {{Name}} - Status: {{State}}
+{{/each}}
 {{/signals}}
 ```
 
-Gibt alle Signale (ControlPanel + Block-Signale) zurück, die dem Namensmuster entsprechen. Jedes Signal hat die Eigenschaften `Name`, `State`, `Index` und `BlockPos`.
+Gibt alle Signale (ControlPanel + Block-Signale) zurück, die dem Namensmuster entsprechen, **sortiert nach Name**. Der Block-Kontext ist die Liste der Signale – die einzelnen Signale sind über `{{#each this}}` erreichbar und haben die Eigenschaften `Name`, `State`, `Index` und `BlockPos`. Gibt es keine Treffer, läuft der `{{else}}`-Block.
+
+> ⚠️ **Hinweis zum Namen:** Bei Block-Signalen liefert `Name` den intern vollständigen Signalnamen – ohne den Anzeigename-Präfix (Basisname), den das Spiel anzeigt. Der im LCD angezeigte Name kann daher vom im Spiel gesetzten Namen abweichen.
 
 ### Signalstatus lesen: `getsignal`
 
 ```
-Signal Status: {{getsignal E.S 'MeinSignal'}}
+{{#getsignal E.S 'MeinSignal'}}
+Signal Status: {{.}}
+{{/getsignal}}
 ```
+
+Der Kontext ist der Signalstatus (`True`/`False`), der Block wird immer gerendert – auch bei unbekanntem Signalnamen (dann mit leerem Wert, ohne `{{else}}`).
 
 ### Schalter lesen/setzen
 
+`getswitch` übergibt **einen einzelnen** Block-Datensatz, `getswitches` eine **Liste** (mit `{{#each this}}`) – jeweils mit den Eigenschaften `SwitchState`, `CustomName` und `Position` (`{{Position.X}}`/`{{Position.Y}}`/`{{Position.Z}}`); `setswitch` ist ein Inline-Helper:
+
 ```
-Schalter: {{getswitch E.S 'MeinSchalter'}}
-Alle passenden: {{getswitches E.S 'Schalter*'}}
-{{setswitch E.S 'MeinSchalter' true}}
+{{#getswitch E.S 'MeinSchalter'}}
+Schalter: {{CustomName}} = {{SwitchState}}
+{{else}}
+Schalter nicht gefunden
+{{/getswitch}}
+
+{{#getswitches E.S 'Schalter*'}}
+{{#each this}}
+{{CustomName}} = {{SwitchState}}
+{{/each}}
+{{/getswitches}}
+
+{{setswitch E.S 'MeinSchalter' true}}     ← Schalter setzen
 {{setswitch E.S 'MeinSchalter' false}}
 ```
+
+> `setswitch` sucht Geräte-Namen **und** Block-Signalnamen; alles außer `true` wird als `false` gesetzt. ⚠️ In SinglePlayer-Skripten ist `setswitch` ein No-Op (ohne Ausgabe).
 
 ### Signal-Events abfragen: `signalevents`
 
 ```
 {{#signalevents 'Signal1;Signal2'}}
-Signal ausgelöst von: {{Player.Name}} um {{Time}}
+{{#each this}}
+Signal {{Name}} ausgelöst von {{TriggeredByPlayer.Name}} um {{TimeStamp}}
+{{/each}}
+{{else}}
+Keine Events seit dem letzten Aufruf
 {{/signalevents}}
 ```
+
+Der Block läuft pro gefundenem Signalnamen, der Kontext ist die Liste der Ereignisse dieses Signals (neuestes zuerst) – die Ereignisse selbst über `{{#each this}}` ansprechen (`Name`, `State`, `TimeStamp`, `TriggeredByPlayer`, `TriggeredByEntityId`). Ohne Elevated-Script ist `TriggeredByPlayer` auf `Id` und `Name` beschränkt; der Pro-Signal-Speicher fasst max. 10 Events.
 
 ### Trigger wenn Signal wechselt: `triggerifsignalgoes`
 
 ```
 {{#triggerifsignalgoes 'Türsensor' true}}
-Tür wurde geöffnet von {{Name}}!
+Tür wurde geöffnet von {{TriggeredByPlayer.Name}}!
 {{/triggerifsignalgoes}}
 ```
+
+`triggerifsignalgoes` nimmt genau zwei Argumente an (Signalname, gewünschter Zustand) und ist ein **Flankenauslöser**: der Block wird nur gerendert, wenn der Signalzustand sich seit dem letzten Skript-Zyklus geändert hat – höchstens ein Event pro Zyklus (Kontext = das Signal-Event, Eigenschaften wie bei `signalevents`). Ein `{{else}}` läuft nur, wenn gar kein Signalname übereinstimmt; bei passendem Signal ohne Zustandswechsel wird nichts gerendert.
 
 ### Stoppuhr: `stopwatch`
 
 ```
 Targets:LCD Rennzeit
 {{#stopwatch 'RennStart' 'RennZiel' 'Reset'}}
-Letzte Zeit: {{.}}
+{{Pos}}. {{Name}} — {{TimeTaken}}
 {{/stopwatch}}
 ```
+
+`stopwatch` erwartet Start-, Stopp- (und optional Reset-)Signalnamen. Start-/Stopp-/Reset-Events werden beim Auslesen **verbraucht** (jedes Event zählt nur einmal). Der Block läuft pro Eintrag des Rankings; Kontext: `Pos`, `Name`, `Start`, `Stop`, `TimeTaken`, `BestTimeTaken`. Laufende Messungen laufen bis zur aktuellen Zeit weiter; ist das Ranking leer, läuft `{{else}}`.
 
 ---
 
@@ -906,19 +1125,25 @@ Jedes Teleporter-Objekt hat folgende Eigenschaften aus `ITeleporterData`:
 
 ## Chat & Teleport
 
-### Chat-Nachricht an Strukturbesitzer
+### Chat-Nachricht an Fraktion/Eigentümer
 
 ```
 {{chat 'Server' 'Dein Treibstoff ist fast leer!'}}
 ```
 
+Parameter: `{{chat sender text}}` – genau zwei Argumente. Die Nachricht geht an die Fraktion der Struktur (bzw. bei Spielern ohne Fraktion an den Eigentümer).
+
 ### Chat bei Signal: `chatbysignal`
+
+> ⚠️ Setzt ein aktuelles Signal-Event voraus: die Nachricht geht an den Spieler, der das Signal zuletzt ausgelöst hat – ohne passendes Event passiert nichts.
 
 ```
 {{#chatbysignal 'EintrittsSensor' 'Basis'}}
 Willkommen auf unserer Basis, {{Name}}!
 {{/chatbysignal}}
 ```
+
+Parameter: `{{#chatbysignal SignalName sender}}` – genau zwei Argumente; der Block-Inhalt (mit umgebrochenen Zeilen) ist die Nachricht. Der Block-Kontext ist der ausgelöste Spieler, allerdings nur mit eingeschränkten Daten (`Name`, `Id`).
 
 ### Admin-Chat (nur Elevated/Admin-Scripte)
 
@@ -932,10 +1157,18 @@ Willkommen auf unserer Basis, {{Name}}!
 ### Spieler teleportieren: `teleportplayer`
 
 ```
-{{teleportplayer Player 'TeleportPad'}}             ← Zu einem Device auf der Struktur
+{{#devices E.S 'TeleportPad'}}
+{{teleportplayer Player this}}                     ← Zu einem Device auf der Struktur
+{{/devices}}
+
+{{#vector 100 200 -500}}
+{{teleportplayer Player this 'PlayfieldName'}}    ← Koordinaten als Vector3 (nur Elevated!)
+{{/vector}}
+
+{{teleportplayer Player 100 200 -500}}             ← Zu Weltkoordinaten (nur Elevated!)
 ```
 
-> `x y z` Weltkoordinaten sind nur in Elevated Scripts erlaubt.
+Zwei Argumente sind Pflicht (Spieler, Ziel). Ziel: ein Block-Datensatz (z.B. `this` aus `{{#devices}}`) ohne Elevated erlaubt; `Vector3` (`this` aus `{{#vector}}` oder Eigenschaften wie `{{Pos}}`) und `x y z`-Weltkoordinaten nur in Elevated Scripts. Playfield-Name: direkt nach Block- oder `Vector3`-Ziel (3. Argument) oder nach `x y z` (5. Argument) – nur in Elevated Scripts.
 
 ---
 
@@ -944,35 +1177,46 @@ Willkommen auf unserer Basis, {{Name}}!
 ### Einfacher Dialog: `dialog`
 
 ```
-{{#dialog Player 'Titel' 'Nachricht'}}
-OK|Abbrechen
+{{#dialog Player 'Titel' 'Nachricht' 'OK;Abbrechen'}}
+{{Player.Name}} hat Button {{ButtonIdx}} gewählt
 {{/dialog}}
 ```
 
-### Dialog als Block: `dialogbox`
+Parameter: `{{#dialog Spieler|SpielerId|SignalName Titel Nachricht Schaltflächen [EnterButtonNr] [EscButtonNr] [MaxZeichen] [Vorlage] [SchliessenBeiLink] [DialogDaten] [Platzhalter]}}` – Titel, Nachricht und Schaltflächen sind Pflicht (mindestens vier Argumente). Die Schaltflächen werden mit **Semikolon** getrennt. Als 1. Argument geht ein Spieler-Datensatz, eine Spieler-ID oder ein Signalname (Dialog erscheint beim Spieler, der das Signal ausgelöst hat). Der Block wird erst gerendert, sobald das Ergebnis vorliegt (im Folgezyklus; Kontext: `ButtonIdx`, `Link`, `PlayerInput`, `Player`, `DialogData`).
+
+### Dialog mit Inhalt aus dem Block: `dialogbox`
 
 ```
-{{#dialogbox 'TürSignal'}}
-Bitte wählen:
+{{#dialogbox 'TürSignal' 0}}
+{{Player.Name}} hat Button {{ButtonIdx}} gewählt
+{{else}}
+Bitte wählen
 Möchtest du eintreten?
-Ja|Nein|Abbrechen
+Ja;Nein;Abbrechen
 {{/dialogbox}}
 ```
 
-Die erste Zeile des `{{else}}`-Blocks = Titel, letzte Zeile = Schaltflächen, Zeilen dazwischen = Text.
+Hier kommt der Dialog-Inhalt aus dem `{{else}}`-Block (Kontext dort: der Spieler-Datensatz): erste Zeile = Titel, letzte Zeile = Schaltflächen (mit `;` getrennt), Zeilen dazwischen = Text. Der Haupt-Block rendert das Ergebnis (Kontext: `ButtonIdx`, `Link`, `PlayerInput`, `Player`, `DialogData`). Parameter: `{{#dialogbox Spieler|SpielerId|SignalName EnterButtonNr [EscButtonNr] [MaxZeichen] [Vorlage] [DialogDaten] [Platzhalter] [SchliessenBeiLink]}}` – nach dem 1. Argument ist die Enter-Button-Nummer Pflicht (`0` = keine Verknüpfung); `SchliessenBeiLink` ist standardmäßig `true`.
 
 ---
 
 ## JSON & Datenstrukturen
 
 ```
-{{#use (fromjson '{"name":"Test","value":42}')}}
+{{#fromjson '{"name":"Test","value":42}'}}
 Name: {{name}}, Wert: {{value}}
-{{/use}}
+{{/fromjson}}
 
-{{tojson SomeObject}}         ← Objekt als JSON-String ausgeben
-{{jsontodictionary jsonStr}}  ← JSON in Dictionary umwandeln
+{{tojson SomeObject}}         ← Objekt als JSON-String ausgeben (Inline-Helper)
+
+{{#jsontodictionary jsonStr}}
+{{#each this}}
+{{Key}}: {{Value}}
+{{/each}}
+{{/jsontodictionary}}
 ```
+
+`fromjson` und `jsontodictionary` sind Block-Helfer: Das geparste Objekt wird zum Block-Kontext.
 
 ### Daten zwischenspeichern
 
@@ -981,14 +1225,14 @@ Name: {{name}}, Wert: {{value}}
 {{#use @root.Data.meinKey}}...{{/use}}    ← Abrufen
 
 {{setcache 'meinKey' SomeData}}           ← Persistiert zwischen Aufrufen
-{{#use @root.CacheData.meinKey}}...       ← Abrufen
+{{#use @root.CacheData.meinKey}}...{{/use}}       ← Abrufen
 ```
 
 **Block-Inhalt als Datenwert speichern:**
 
 ```
 {{#setblock 'meinKey'}}
-Berechneter Inhalt: {{math TankFuel / TankFuelMax * 100 1}}%
+Berechneter Inhalt: {{#math TankFuel '/' TankFuelMax 1}}{{.}}{{/math}}%
 {{/setblock}}
 {{#use @root.Data.meinKey}}...{{/use}}
 
@@ -1003,45 +1247,67 @@ Berechneter Inhalt: {{math TankFuel / TankFuelMax * 100 1}}%
 ### Arrays und Dictionaries
 
 ```
-{{#use (createarray)}}
+{{#createarray}}
 {{set this 'Wert1'}}
 {{set this 'Wert2'}}
 Erster Wert: {{lookup this 0}}
-{{/use}}
+{{/createarray}}
 
-{{#use (createdictionary)}}
+{{#createdictionary}}
 {{set this 'schlüssel' 'wert'}}
-{{/use}}
+{{/createdictionary}}
 
-{{concatarrays Array1 Array2}}    ← Arrays kombinieren
-{{loop Array}}...{{/loop}}        ← Über Array/Dictionary iterieren
+{{#concatarrays Array1 Array2}}   ← Arrays (oder Dictionaries) kombinieren, Ergebnis im Block
+{{#each this}}{{this}} {{/each}}
+{{/concatarrays}}
+
+{{#loop Array}}...{{/loop}}       ← Über Array/Dictionary iterieren
 ```
+
+`createarray` und `createdictionary` sind Block-Helfer: Das neue Array bzw. Dictionary ist der Block-Kontext (`this`) und kann im Block mit `set` befüllt werden. `concatarrays` ist ebenfalls ein Block-Helper – das kombinierte Ergebnis liegt im Block; Arrays und Dictionaries lassen sich nicht mischen. Ist das Ergebnis leer, läuft der `{{else}}`-Block.
+
+### Eintrag entfernen: `removeitem` und `removekey`
+
+```
+{{#createarray}}
+{{set this 'Alpha'}}
+{{set this 'Beta'}}
+{{removeitem this 'Alpha'}}       ← Wert 'Alpha' aus der Liste entfernen
+{{#each this}}{{this}} {{/each}}
+{{/createarray}}
+
+{{removekey Dictionary 'schlüssel' 0}}   ← Schlüssel aus einem Dictionary entfernen
+```
+
+`removeitem` erwartet genau zwei Argumente (Liste, Wert) und wirkt auf `List<object>` (z.B. aus `createarray`). `removekey` erwartet drei Argumente (Dictionary, Schlüssel, Wert) – der dritte wird nicht ausgewertet, muss aber übergeben werden. Als Dictionary ist nur ein echtes `Dictionary<string, object>` (z.B. aus externen Daten) kompatibel – die von `createdictionary` und `jsontodictionary` erzeugten Dictionaries verwenden andere Typen und führen bei `removekey` zu einer Fehlermeldung.
 
 ### Array-Eintrag abrufen: `lookupblock`
 
-`lookupblock` ist wie `lookup`, übergibt aber den Eintrag als Objekt in einen Template-Block:
+`lookupblock` ist wie `lookup`, übergibt aber den Eintrag als Objekt in einen Template-Block. Es werden Arrays, Listen, Match-Gruppen und Dictionaries (Schlüssel-Zugriff) unterstützt; existiert der Eintrag nicht, läuft der `{{else}}`-Block:
 
 ```
-{{#use (createarray)}}
+{{#createarray}}
 {{set this 'Alpha'}}
 {{set this 'Beta'}}
 {{#lookupblock this 0}}
 Erster Eintrag: {{.}}
 {{/lookupblock}}
-{{/use}}
+{{/createarray}}
 ```
 
 ---
 
 ## Fliegen
 
-> ⚠️ Funktioniert nur, wenn **kein Pilot** das Schiff steuert und die **Triebwerke eingeschaltet** sind.
+> ⚠️ Spielverhalten: Bewegung nur, wenn **kein Pilot** das Schiff steuert und die **Triebwerke eingeschaltet** sind.
 
 ```
-{{moveto 1000 200 -500}}    ← Zur Weltposition (X Y Z) fliegen
+{{moveto 1000 200 -500}}    ← In Richtung/Vektor (X Y Z) fliegen
 {{moveforward 10}}          ← Mit Geschwindigkeit 10 vorwärts fliegen
-{{movestop}}                ← Stoppen
+{{movestop}}                ← Bewegung stoppen
 ```
+
+> Die Tags geben zusätzlich einen Steuer-Text auf dem LCD aus (z.B. `move to (…)`). `moveto` akzeptiert entweder drei Zahlen (X Y Z) oder einen Vektor-Datensatz als einzelnes Argument.
 
 ---
 
@@ -1051,13 +1317,17 @@ Zugriff auf die `global.db` SQLite-Datenbank des Savegames:
 
 ```
 {{#db 'Entities' 5 '+name'}}
-{{name}} ({{entityid}})
+{{#each this}}
+{{Entities.name}} ({{Entities.entityid}})
+{{/each}}
 {{/db}}
 ```
 
-**Syntax:** `{{#db QueryName [Top] [OrderBy] [AdditionalWhereAnd] [Parameter]}}`
+> Der Block-Kontext von `db` ist die **Liste** aller Ergebniszeilen – die Zeilen werden erst durch `{{#each this}}` einzeln erreichbar. Jede Zeile ist nach Tabellennamen gruppiert, Spalten werden daher über `{{Tabellenname.Spaltenname}}` angesprochen (z.B. `{{Entities.name}}`). `Top` ist standardmäßig 100; liefert die Query keine Zeilen, läuft der `{{else}}`-Block.
 
-**Vordefinierte Abfragen:**
+**Syntax:** `{{#db QueryName [Top] [OrderBy] [AdditionalWhereAnd] [Parameter]}}` – `OrderBy` als `'+Spalte'` oder `'-Spalte'`; weitere `[Parameter]`-Argumente stehen im SQL als `@1`, `@2`, … zur Verfügung.
+
+**Vordefinierte Abfragen** (nicht-elevated Skripte können nur die Player-Queries nutzen; in Elevated Scripts ist `Entities` zusätzlich als erweiterte Fassung verfügbar):
 
 | Query | Inhalt |
 |-------|--------|
@@ -1079,18 +1349,32 @@ Zugriff auf die `global.db` SQLite-Datenbank des Savegames:
 | `@FactionGroup` | Fraktionsgruppe (int) |
 | `@EntityId` | Struktur-ID |
 
-Zum Erkunden der `global.db` empfiehlt sich der [SQLiteBrowser](https://sqlitebrowser.org/).
+Zum Erkunden der `global.db` empfiehlt sich der [SQLiteBrowser](https://sqlitebrowser.org/); eigene Queries werden in die Konfiguration eingetragen.
 
-### Eigene Queries
+### Beispiele vordefinierter Queries
 
-In der Konfigurationsdatei können eigene SQL-Queries definiert werden. Beispiel:
+In der Konfigurationsdatei sind eigene SQL-Queries konfigurierbar; zwei vordefinierte Beispiele der Spieler-Stufe:
+
+**Entities:**
 
 ```sql
 SELECT * FROM Structures 
 JOIN Entities ON Structures.entityid = Entities.entityid
 JOIN Playfields ON Entities.pfid = Playfields.pfid
 JOIN SolarSystems ON SolarSystems.ssid = Playfields.ssid
-WHERE (isremoved = 0 AND facid = @FactionId) {additionalWhereAnd}
+WHERE (isremoved = 0 AND (facgroup = 0 OR facgroup = 1) AND (facid = @PlayerId OR facid = @FactionId)) {additionalWhereAnd}
+```
+
+**PlayerData:**
+
+```sql
+SELECT * FROM PlayerData 
+JOIN Entities ON Entities.entityid = PlayerData.entityid
+JOIN Playfields ON Playfields.pfid = PlayerData.pfid
+JOIN SolarSystems ON SolarSystems.ssid = Playfields.ssid
+WHERE ((Entities.facgroup = 0 OR Entities.facgroup = 1 OR facgroup = 0 OR facgroup = 1)
+  AND (Entities.facid = @PlayerId OR facid = @PlayerId OR Entities.facid = @FactionId OR facid = @FactionId))
+  {additionalWhereAnd}
 ```
 
 ---
@@ -1170,14 +1454,22 @@ Datei nicht gefunden
 Inhalt der Datei
 {{/writefile}}
 
+{{#writefile @root.MainScriptPath 'protokoll.txt' true}}
+Appenden (Datei wird angehängt statt überschrieben)
+{{/writefile}}
+
 {{#fileexists @root.MainScriptPath 'config.txt'}}
 Datei existiert!
 {{/fileexists}}
 
 {{#filelist @root.MainScriptPath '*.hbs' true}}
+{{#each this}}
 {{this}}
+{{/each}}
 {{/filelist}}
 ```
+
+Parameter: `{{#writefile dir filename [append]}}` – `append` (Standard `false`) hängt den Inhalt an die Datei an. `filelist` übergibt die Dateinamens-Liste als Block-Kontext (Zugriff über `{{#each this}}`); das dritte Argument aktiviert die rekursive Suche.
 
 ### Nachricht an Spieler senden: `sendmessagetoplayer`
 
@@ -1205,13 +1497,26 @@ Der innere Block wird als Nachrichtentext gerendert. `PlayerId` ist die numerisc
 Erweiterte Berechtigungen für Scripte in SaveGame-Verzeichnissen oder auf Admin-Strukturen:
 
 ```
-{{lockdevice E.S 'MeinContainer'}}
-{{additems Container 4297 100}}        ← 100x IronOre hinzufügen
-{{removeitems Container 4297 50}}      ← 50x IronOre entfernen
-{{replaceblocks Entity '4297' 0}}      ← Block entfernen (0 = löschen)
-{{settype Block TypeId}}               ← Block-Typ ändern (nur SaveGame)
-{{setdamage Block 100}}                ← Schaden setzen (nur SaveGame)
+{{#lockdevice E.S 2 6 0}}             ← Gerät sperren (Block-Helper; x y z oder Block-Datensatz)
+Gerät ist gesperrt
+{{else}}
+Anderes Script hält das Gerät gesperrt
+{{/lockdevice}}
+
+{{#devices E.S 'Container*'}}
+{{additems this 4297 100}}            ← 100x IronOre hinzufügen (this = Block des Containers)
+{{removeitems this 4297 50}}          ← 50x IronOre entfernen
+{{/devices}}
+
+{{#replaceblocks Entity '4297' 0}}    ← Blöcke mit Item-ID 4297 durch Block 0 ersetzen (= löschen)
+{{CheckedBlocks}} / {{TotalBlocks}} Blöcke verarbeitet
+{{/replaceblocks}}
+
+{{settype Block TypeId}}              ← Block-Typ ändern (nur SaveGame)
+{{setdamage Block 100}}               ← Schaden setzen (nur SaveGame)
 ```
+
+> `lockdevice` sperrt nur alle `DeviceLockOnlyAllowedEveryXCycles` Zyklen wirksam. Bei `additems`/`removeitems` muss der Container ein Block-Datensatz sein (z.B. `this` aus `{{#devices}}` oder `{{#block}}`). `replaceblocks` braucht die Entity-Daten der Zielstruktur (Elevated).
 
 ---
 
@@ -1243,6 +1548,239 @@ Zyklus 6: Script(1), Script(3)
 |-----------|-----------|--------------------------|
 | 0 oder keine | Jeden Zyklus | **Ja** |
 | 1–9 | Jeden N-ten Zyklus | **Nein** |
+
+---
+
+## C# Scripting Interface
+
+Neben Handlebars-Templates können Scripte auch in **C#** geschrieben werden. Dafür muss die Dateiendung `.cs` statt `.hbs` verwendet werden.
+
+### Script-Typen
+
+| Dateiendung | Sprache | Beschreibung |
+|-------------|---------|-------------|
+| `.hbs` | Handlebars-Template | Standard-Scripting |
+| `.cs` | C# (Roslyn-kompiliert) | Vollständige C#-Logik |
+| `.dll` | Kompilierte Assembly | Vorkompilierte DLL |
+
+> 💡 **Vorteil von C#-Scripten:** Komplexe Logik, Schleifen, eigene Klassen, Typ-Sicherheit. **Nachteil:** Benötigt Grundkenntnisse in C#.
+
+### C#-Script Grundstruktur
+
+Ein C#-Script implementiert eine `Run`-Methode, die von der Mod aufgerufen wird:
+
+```csharp
+using EmpyrionScripting.Interface;
+
+public class MyScript
+{
+    public static void Run(IScriptModData root)
+    {
+        var csRoot = root.CsRoot;
+
+        // Alle Items im Container lesen
+        var items = csRoot.Items(root.E.S, "MeinContainer");
+
+        // Ausgabe auf LCD
+        var output = new System.Text.StringBuilder();
+        foreach (var item in items)
+            output.AppendLine($"{item.Count}x {item.Name}");
+
+        // Auf allen LCD-Panels mit passendem Namen anzeigen
+        var displays = csRoot.Devices(root.E.S, "LCD*");
+        foreach (var lcd in csRoot.GetDevices<Eleon.Modding.ILcd>(displays))
+            lcd.SetText(output.ToString());
+    }
+}
+```
+
+### `IScriptModData` — Der Root-Context (`@root`)
+
+Jedes C#-Script erhält ein `IScriptModData`-Objekt als Einstiegspunkt:
+
+| Eigenschaft | Typ | Beschreibung |
+|-------------|-----|-------------|
+| `E` | `IEntityData` | Die aktuelle Entität (Schiff/Basis) |
+| `P` | `IPlayfieldData` | Das aktuelle Playfield |
+| `CsRoot` | `ICsScriptFunctions` | C#-Hilfsfunktionen (Äquivalent zu Handlebars-Helfern) |
+| `Data` | `ConcurrentDictionary<string,object>` | Temporärer Datenspeicher (wie `{{set}}`) |
+| `CacheData` | `ConcurrentDictionary<string,object>` | Persistenter Cache (wie `{{setcache}}`) |
+| `Ids` | `Dictionary<string,string>` | Vordefinierte ID-Listen |
+| `GameTicks` | `ulong` | Aktuelle Spielzeit in Ticks |
+| `CycleCounter` | `int` | Script-Ausführungszähler |
+| `IsElevatedScript` | `bool` | Ob das Script Elevated-Rechte hat |
+| `ConfigEcfAccess` | `IConfigEcfAccess` | Zugriff auf ECF-Konfiguration |
+| `GameOptionsYamlSettings` | `IDictionary<string,object>` | Spieloptionen aus YAML |
+| `DateTimeNow` | `DateTime` | Aktuelle Datum/Uhrzeit |
+| `Version` | `string` | Mod-Version |
+| `Console` | `IConsoleMock` | Konsolenausgabe für Debugging |
+| `SignalEventStore` | `IEventStore` | Signal-Event-Speicher |
+
+### `IEntityData` — Entitäts-Daten (`root.E`)
+
+| Eigenschaft | Beschreibung |
+|-------------|-------------|
+| `Id` | Entity-ID |
+| `Name` | Name der Entität |
+| `EntityType` | Typ (BA, CV, SV, HV, …) |
+| `Faction` | Fraktionsdaten |
+| `Pos` | Position im Weltkoordinatensystem |
+| `Forward` | Vorwärtsvektor |
+| `S` | `IStructureData` — Strukturdaten |
+| `IsLocal` / `IsPoi` / `IsProxy` | Entitäts-Flags |
+| `BelongsTo` | ID der übergeordneten Entität |
+| `DockedTo` | ID der Dock-Zielstruktur |
+| `ScriptInfos` | Informationen über laufende Scripte |
+| `IsElevated` | Ob Elevated-Rechte vorhanden |
+
+Methoden: `MoveForward(speed)`, `MoveTo(direction)`, `MoveStop()`, `GetCurrent()`, `GetCurrentPlayfield()`
+
+### `IStructureData` — Strukturdaten (`root.E.S`)
+
+| Eigenschaft | Beschreibung |
+|-------------|-------------|
+| `AllCustomDeviceNames` | Alle benutzerdefinierten Gerätenamen |
+| `Items` | Alle Item-Stacks (alle Container) |
+| `ControlPanelSignals` | Signale aus dem Control Panel |
+| `BlockSignals` | Block-Signale |
+| `Passengers` | Alle Passagiere |
+| `Pilot` | Aktueller Pilot |
+| `Players` | Alle Spieler auf der Struktur |
+| `DockedE` | Angedockte Entitäten |
+| `OxygenTank` / `FuelTank` / `PentaxidTank` | Tank-Wrapper |
+| `DamageLevel` | Schadensgrad (0–1) |
+| `IsPowerd` | Ist die Struktur mit Strom versorgt? |
+| `IsReady` | Ist die Struktur bereit? |
+| `IsShieldActive` / `ShieldLevel` | Schildstatus |
+| `BlockCount` / `TriangleCount` / `LightCount` | Statistiken |
+| `TotalMass` | Gesamtmasse |
+| `HasLandClaimDevice` | Hat ein Land Claim Device? |
+| `MinPos` / `MaxPos` | Begrenzungsquader |
+| `SizeClass` | Größenklasse |
+| `LastVisitedTicks` | Letzte Besucher-Zeit |
+| `PlayerCreatedSteamId` | SteamID des Erstellers |
+
+Methoden: `GlobalToStructPos(pos)`, `StructToGlobalPos(pos)`, `GetCurrent()`
+
+### `IPlayerData` — Spieler-Daten
+
+| Eigenschaft | Beschreibung |
+|-------------|-------------|
+| `Id` | Spieler-ID |
+| `Name` | Spielername |
+| `Health` / `HealthMax` | Gesundheit |
+| `Oxygen` / `OxygenMax` | Sauerstoff |
+| `Stamina` / `StaminaMax` | Ausdauer |
+| `Food` / `FoodMax` | Nahrung |
+| `BodyTemp` | Körpertemperatur |
+| `Radiation` | Strahlungslevel |
+| `Credits` | Guthaben |
+| `ExperiencePoints` | Erfahrungspunkte |
+| `Kills` / `Died` | Statistiken |
+| `FactionData` / `FactionRole` | Fraktionsdaten |
+| `Origin` | Herkunfts-Byte |
+| `Bag` / `Toolbar` | Inventar (ItemStack-Liste) |
+| `IsPilot` | Ist gerade Pilot? |
+| `DrivingEntity` / `CurrentStructure` | Aktuelle Entität |
+| `SteamId` / `SteamOwnerId` | Steam-IDs |
+| `HomeBaseId` | Heimatbasis-ID |
+| `Ping` | Ping in ms |
+| `UpgradePoints` | Upgrade-Punkte |
+
+Methoden: `Teleport(pos)`, `Teleport(playfieldName, pos, rot)`
+
+### `ICsScriptFunctions` — C#-Hilfsfunktionen (`root.CsRoot`)
+
+| Methode | Beschreibung |
+|---------|-------------|
+| `Items(structure, names)` | Items aus Containern lesen |
+| `Move(item, structure, names, maxLimit?)` | Items verschieben |
+| `Fill(item, structure, type, maxLimit?)` | Tank befüllen |
+| `Devices(structure, names)` | Geräte nach Namen suchen |
+| `DevicesOfType(structure, type)` | Geräte nach Typ suchen |
+| `GetDevices<T>(block[])` | Geräte als typisiertes Interface |
+| `GetBlockDevices<T>(structure, names)` | Block+Gerät-Tupel liefern |
+| `Block(structure, x, y, z)` | Einzelnen Block abrufen |
+| `EntitiesById(ids)` | Entitäten nach IDs suchen |
+| `EntitiesByName(names)` | Entitäten nach Namen suchen |
+| `Scroll(content, lines, delay, step?)` | Scroll-Puffer berechnen |
+| `Bar(data, min, max, length, barChar?, bgChar?)` | Fortschrittsbalken erzeugen |
+| `Format(data, format)` | Wert formatieren |
+| `I18n(id)` / `I18n(id, language)` | Item-Name übersetzen |
+| `ToId(names)` | Item-Namen → IDs |
+| `ToName(ids)` | IDs → Item-Namen |
+| `ConfigById(id)` | ECF-Block nach ID |
+| `ConfigByName(name)` | ECF-Block nach Name |
+| `ConfigFindAttribute(id, name)` | ECF-Attribut abrufen |
+| `ResourcesForBlockById(id)` | Rezept-Ressourcen für Item |
+| `ShowDialog(playerId, config, handler, value)` | Dialog anzeigen |
+| `WithLockedDevice(structure, block, action, lockFailed?)` | Mit gegesperrtem Gerät arbeiten |
+| `IsLocked(structure, block)` | Gerät gesperrt? |
+| `FunctionNeedsMainThread(error)` | Main-Thread prüfen |
+| `I18nDefaultLanguage` | Standard-Übersetzungssprache |
+
+### SaveGame C#-Scripte: `IScriptSaveGameRootData`
+
+SaveGame-Scripte (in `[SaveGame]\Mods\EmpyrionScripting\Scripts\`) verwenden `IScriptSaveGameRootData` (erweitert `IScriptModData`):
+
+| Eigenschaft | Beschreibung |
+|-------------|-------------|
+| `MainScriptPath` | Pfad zum Script-Verzeichnis |
+| `ModApi` | Zugriff auf die Mod-API |
+| `ScriptPath` | Pfad des aktuellen Scripts |
+
+```csharp
+using EmpyrionScripting.Interface;
+
+public class MySaveGameScript
+{
+    public static void Run(IScriptSaveGameRootData root)
+    {
+        // Spieler-Liste aus der Datenbank abrufen ist hier möglich
+        var modApi = root.ModApi;
+        // ... erweiterte Funktionen
+    }
+}
+```
+
+### Beispiel: Vollständiges C#-Script
+
+```csharp
+using EmpyrionScripting.Interface;
+using System.Text;
+
+public class FuelMonitor
+{
+    public static void Run(IScriptModData root)
+    {
+        var csRoot = root.CsRoot;
+        var structure = root.E.S;
+
+        // Treibstoff-Items suchen
+        var items = csRoot.Items(structure, "Treibstoffcontainer");
+        var sb = new StringBuilder();
+        sb.AppendLine("=== Treibstoffstatus ===");
+
+        foreach (var item in items)
+        {
+            if (item.Key == "EnergyCell")
+            {
+                sb.AppendLine($"Treibstoff: {item.Count} Zellen");
+
+                // Warnung bei weniger als 100
+                if (item.Count < 100)
+                    sb.AppendLine("⚠️ TREIBSTOFF KRITISCH!");
+            }
+        }
+
+        // Auf LCD ausgeben
+        var lcds = csRoot.GetDevices<Eleon.Modding.ILcd>(
+            csRoot.Devices(structure, "LCD Status"));
+        foreach (var lcd in lcds)
+            lcd.SetText(sb.ToString());
+    }
+}
+```
 
 ---
 
@@ -1495,36 +2033,41 @@ Die Listen beginnen und enden mit einem Komma, damit sie mit `concat` kombiniert
 
 | Funktion | Beschreibung |
 |----------|-------------|
-| `{{concat a b c}}` | Werte zusammenfügen |
+| `{{concat a b c}}` | Werte zusammenfügen; wird ein Array übergeben, verwendet der Helper das **nächste** Argument als Trennzeichen |
 | `{{substring text 0 10}}` | Teilstring ab Index 0, max. 10 Zeichen |
 | `{{replace text 'alt' 'neu'}}` | Text ersetzen |
-| `{{split text ',' true}}` | Text aufteilen, leere Einträge entfernen |
 | `{{trim text}}` | Leerzeichen/Zeichen am Rand entfernen |
-| `{{startswith text 'abc'}}` | Beginnt mit 'abc'? |
+| `{{startswith text 'abc'}}` | Beginnt mit 'abc'? (Parameter `[ignoreCase]` wird vom Helper ignoriert) |
 | `{{endsswith text 'xyz'}}` | Endet mit 'xyz'? (Hinweis: doppeltes 's' ist korrekt) |
-| `{{chararray text}}` | Text als Zeichen-Array |
-| `{{selectlines text 0 5}}` | Zeilen 0–5 aus Text |
+| `{{#split text ',' true}}…{{/split}}` | Text aufteilen (Block-Helper, Array im Block-Kontext) |
+| `{{#chararray text}}…{{/chararray}}` | Text als Zeichen-Array (Block-Helper) |
+| `{{#selectlines MaxZeilen Start Anzahl}}…{{/selectlines}}` | Block-Ausgabe beschneiden: nur wenn der Block mehr als `MaxZeilen` Zeilen liefert, werden ab Zeile `Start` genau `Anzahl` Zeilen ausgegeben |
 | `{{format data '0.00'}}` | Formatierte Ausgabe |
 | `{{i18n Key 'English'}}` | Item-Name in Sprache |
 
 ### Positions-Funktionen
 
+Beide Helfer sind Block-Helfer – das Ergebnis liegt im Block-Kontext (`{{.}}` bzw. `{{x}}` `{{y}}` `{{z}}`):
+
 ```
-{{structtoglobalpos E.S (vector 10 0 5)}}    ← Strukturposition → Weltkoordinaten
-{{globaltostructpos E.S GlobalPos}}           ← Weltkoordinaten → Strukturposition
+{{#structtoglobalpos E.S 10 0 5}}{{.}}{{/structtoglobalpos}}           ← Strukturposition → Weltkoordinaten
+{{#globaltostructpos E.S 100 200 -500}}{{.}}{{/globaltostructpos}}    ← Weltkoordinaten → Strukturposition
+{{#globaltostructpos E.S 100 200 -500}}{{x}}|{{y}}|{{z}}{{/globaltostructpos}}
 ```
+
+`globaltostructpos` erwartet vier Argumente (Struktur und drei Welt-Koordinaten).
 
 ### Block-/Textur-Funktionen
 
 ```
-{{#use (block E.S 10 0 5)}}
+{{#block E.S 10 0 5}}
   Block an Position 10/0/5: {{Type}}
-{{/use}}
+{{/block}}
 
-{{gettexture Block 'T'}}             ← Textur der Oberseite lesen (T=Top, B=Bottom, N/S/W/E)
-{{settexture Block 123 'T,B'}}       ← Textur von Ober- und Unterseite setzen
-{{getcolor Block 'T'}}               ← Farb-ID der Oberseite lesen
-{{setcolor Block 5 'N,S'}}           ← Farbe von Nord- und Südseite setzen
+{{#gettexture Block 'T'}}{{.}}{{/gettexture}}      ← Textur der Oberseite lesen (T=Top, B=Bottom, N/S/W/E)
+{{settexture Block 123 'T,B'}}                     ← Textur von Ober- und Unterseite setzen
+{{#getcolor Block 'T'}}{{.}}{{/getcolor}}           ← Farb-ID der Oberseite lesen
+{{setcolor Block 5 'N,S'}}                          ← Farb-ID von Nord- und Südseite setzen
 
 {{setlockcode Block 1234}}           ← Sperr-Code eines Containers/Geräts setzen
 
@@ -1532,40 +2075,65 @@ Die Listen beginnen und enden mit einem Komma, damit sie mit `concat` kombiniert
 {{/blocks}}
 ```
 
+> `gettexture` und `getcolor` sind Block-Helfer (Ergebnis im Block-Kontext), `settexture` und `setcolor` sind Inline-Helfer. `setcolor` setzt die **Farb-ID** des Blocks – für LCD-Textfarben siehe den nächsten Abschnitt.
+
 ### LCD direkt steuern
+
+Alle Tags dieses Abschnitts erwarten als ersten Argument den **Block-Datensatz** des LCD (z.B. `this` aus `{{#devices}}`):
 
 ```
 {{#devices E.S 'AnzeigePanel'}}
 {{settext this 'Hallo Welt!'}}
-{{setcolor this 'ff0000'}}
 {{setbgcolor this '000000'}}
 {{setfontsize this 20}}
 {{/devices}}
 
-{{gettext LcdDevice}}                ← Text eines LCD lesen
-{{settext LcdDevice 'Text'}}         ← Text setzen
-{{settextblock LcdDevice}}           ← Text aus innenliegendem Block setzen
-{{setcolor LcdDevice 'ff0000'}}      ← Textfarbe setzen (RGB Hex)
-{{setbgcolor LcdDevice '000000'}}    ← Hintergrundfarbe setzen (RGB Hex)
-{{setfontsize LcdDevice 20}}         ← Schriftgröße des LCD-Geräts direkt setzen
+{{#gettext LcdBlock}}{{.}}{{/gettext}}        ← Text eines LCD lesen (Block-Helper)
+{{settext LcdBlock 'Text'}}                   ← Text setzen
+{{#settextblock LcdBlock}}Text aus dem Block direkt auf das LCD{{/settextblock}}
+{{setbgcolor LcdBlock '000000'}}              ← Hintergrundfarbe setzen (RGB Hex)
+{{setfontsize LcdBlock 20}}                   ← Schriftgröße direkt setzen
 ```
+
+Im Text von `settext`/`settextblock` sind Format-Codes erlaubt: `[c][ff0000]…[-][/c]` (Textfarbe), `[b]`/`[/b]` (fett), `[i]`/`[/i]` (kursiv), `[u]`/`[/u]` (unterstrichen).
+
+> ⚠️ `setcolor` ist doppelt registriert (Blöcke und LCDs) – derzeit gewinnt die Block-Variante, die eine numerische **Farb-ID** setzt. Für LCD-Textfarben daher die Format-Codes oder die `{{color 'rrggbb'}}`-Tags im Scriptinhalt verwenden.
 
 ### Item-ID Konvertierung
 
 ```
-{{#toid 'IronOre;CobaltOre'}}         ← Namen → IDs
-...
-{{/toid}}
+{{toid 'IronOre;CobaltOre'}}           ← Namen → IDs (';' oder ',' getrennt)
+{{toname '4297;4298'}}                 ← IDs → Namen
 
-{{#toname '4297;4298'}}               ← IDs → Namen
-...
-{{/toname}}
-
-{{configid 'IronOre'}}                ← Konfigurations-ID für Item-Name
-{{configattr 4297 'Mass'}}            ← Attribut für Item-ID
-{{configattrbyname 'IronOre' 'Mass'}} ← Attribut für Item-Name
-{{resourcesforid 4297}}               ← Rezept-Ressourcen für Item
+{{configid 'IronOre'}}                 ← Konfigurations-ID für Item-Name
+{{configattr 4297 'Mass'}}             ← Attribut-Wert für Item-ID
+{{configattrbyname 'IronOre' 'Mass'}}  ← Attribut-Wert für Item-Name
 ```
+
+Alle fünf sind Inline-Helfer. Nicht gefundene Namen/IDs werden still ausgelassen.
+
+**Konfigurations-Datensatz im Block:** `configbyid` und `configbyname` übergeben den kompletten Config-Eintrag (ECF-Attribute) als Block-Kontext:
+
+```
+{{#configbyname 'IronOre'}}
+ECF-Block: {{Name}}
+{{#each Attr}}
+{{Name}} = {{Value}}
+{{/each}}
+{{else}}
+Name nicht gefunden
+{{/configbyname}}
+
+{{#configbyid 4297}}
+{{Name}} – Masse {{Values.Mass}}
+{{else}}
+ID nicht gefunden
+{{/configbyid}}
+```
+
+Der Block-Kontext ist der ECF-Block: `{{Name}}` (ECF-Blockname), `{{Attr}}` (Liste aller Attribute mit `Name`/`Value`, z.B. über `{{#each Attr}}`) und `{{Values.Attributname}}` (Direktzugriff auf einen Attributwert).
+
+`resourcesforid` ist ein Block-Helper und liefert das Rezept (siehe Abschnitt darunter).
 
 ### Rezept-Ressourcen: `resourcesforid`
 
@@ -1576,7 +2144,7 @@ Targets:LCD Rezepte
 Rezept für {{configattr 4297 'Name'}}:
 {{#resourcesforid 4297}}
 {{#each this}}
-- {{this}}x {{configattr @key 'Name'}} (ID: {{@key}})
+- {{Value}}x {{configattr Key 'Name'}} (ID: {{Key}})
 {{/each}}
 {{else}}
 Keine Rohstoffe gefunden.
@@ -1585,242 +2153,243 @@ Keine Rohstoffe gefunden.
 
 Hinweise:
 - Die Menge ist vom Typ Zahl (double) und kann Bruchteile enthalten (z.B. bei Komponenten, die pro Output anteilig berechnet werden).
-- Innerhalb des Blocks ist der Context die Dictionary-Collection; deshalb wird mit `{{#each this}}` über die Einträge iteriert und `@key`/`this` verwendet.
+- Innerhalb des Blocks ist der Kontext das Dictionary `Ressourcen-ID => Menge`; mit `{{#each this}}` wird über die Einträge iteriert, wobei `{{Key}}` die Ressourcen-ID und `{{Value}}` die Menge ist.
 
 ---
 
-***
+### Helper-Referenz (vollständig)
 
-## C# Scripting Interface
+Alle 145 Handlebars-Tags auf einen Blick (144 eindeutige Namen – `setcolor` ist doppelt registriert; `gameticks` ist ein Datenwert, kein registrierter Helper). **Typ:** Block-Helfer werden als `{{#tag}}…{{/tag}}` aufgerufen, Inline-Helfer als `{{tag …}}`. **Elevated ✅:** funktioniert nur in Elevated-Scripten (sonst Fehlerausgabe); ⚠️ = nur mit Einschränkungen nutzbar (Details im jeweiligen Abschnitt); SaveGame = nur in SaveGame-Scripten verfügbar.
 
-Neben Handlebars-Templates können Scripte auch in **C#** geschrieben werden. Dafür muss die Dateiendung `.cs` statt `.hbs` verwendet werden.
+### Blöcke & Geräte
 
-### Script-Typen
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `devices` | Block |  | `{{#devices structure names}}` |
+| `devicesoftype` | Block |  | `{{#devicesoftype structure types}}` |
+| `block` | Block |  | `{{#block structure x y z}}` |
+| `blocks` | Block |  | `{{#blocks structure fromX fromY fromZ toX toY toZ}}` |
+| `setactive` | Inline |  | `{{setactive block\|device active}}` |
+| `setlockcode` | Inline |  | `{{setlockcode block\|device code}}` |
+| `gettexture` | Block |  | `{{#gettexture block 'T\|B\|N\|S\|W\|E'}}` |
+| `settexture` | Inline |  | `{{settexture block textureid [pos]}}` |
+| `getcolor` | Block |  | `{{#getcolor block 'T\|B\|N\|S\|W\|E'}}` |
+| `setcolor` | Inline |  | `{{setcolor block colorid [pos]}}` |
 
-| Dateiendung | Sprache | Beschreibung |
-|-------------|---------|-------------|
-| `.hbs` | Handlebars-Template | Standard-Scripting |
-| `.cs` | C# (Roslyn-kompiliert) | Vollständige C#-Logik |
-| `.dll` | Kompilierte Assembly | Vorkompilierte DLL |
+### Automatisierung
 
-> 💡 **Vorteil von C#-Scripten:** Komplexe Logik, Schleifen, eigene Klassen, Typ-Sicherheit. **Nachteil:** Benötigt Grundkenntnisse in C#.
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `islocked` | Block |  | `{{#islocked structure device\|x y z}}` |
+| `lockdevice` | Block | ✅ | `{{#lockdevice structure device\|x y z}}` |
+| `additems` | Inline | ✅ | `{{additems container itemid count}}` |
+| `removeitems` | Inline | ✅ | `{{removeitems container itemid maxcount}}` |
+| `trashcontainer` | Inline |  | `{{trashcontainer structure containername}}` |
+| `move` | Block |  | `{{#move item structure names [max]}}` |
+| `harvest` | Block |  | `{{#harvest structure devices target gx gy gz [removeDeadPlants]}}` |
+| `pickupplants` | Block |  | `{{#pickupplants structure devices target gx gy gz [removeDeadPlants]}}` |
+| `replantplants` | Block |  | `{{#replantplants structure target}}` |
+| `fill` | Block |  | `{{#fill item structure 'Oxygen\|Fuel\|Pentaxid' [max]}}` |
+| `deconstruct` | Block |  | `{{#deconstruct entity containers [corePrefix] [removeItemIds]}}` |
+| `recycle` | Block |  | `{{#recycle entity containers [corePrefix] [removeItemIds]}}` |
+| `replaceblocks` | Block | ✅ | `{{#replaceblocks entity removeItemIds replaceId}}` |
 
-### C#-Script Grundstruktur
+### Anzeige
 
-Ein C#-Script implementiert eine `Run`-Methode, die von der Mod aufgerufen wird:
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `intervall` | Block |  | `{{#intervall cycles}}` |
+| `scroll` | Block |  | `{{#scroll lines delay [step]}}` |
+| `selectlines` | Block |  | `{{#selectlines lines from [to]}}` |
+| `color` | Inline |  | `{{color 'rrggbb'}}` |
+| `bgcolor` | Inline |  | `{{bgcolor 'rrggbb'}}` |
+| `fontsize` | Inline |  | `{{fontsize size}}` |
 
-```csharp
-using EmpyrionScripting.Interface;
+### Entitätszugriff
 
-public class MyScript
-{
-    public static void Run(IScriptModData root)
-    {
-        var csRoot = root.CsRoot;
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `entitybyname` | Block | ⚠️ | `{{#entitybyname name [maxdistance]}}` |
+| `entitiesbyname` | Block | ⚠️ | `{{#entitiesbyname 'name;name*' [maxdistance] [types]}}` |
+| `entitiesbyid` | Block |  | `{{#entitiesbyid 'id1;id2'}}` |
+| `entitybyid` | Block |  | `{{#entitybyid id}}` |
+| `globaltostructpos` | Block |  | `{{#globaltostructpos structure vector\|x y z}}` |
+| `structtoglobalpos` | Block |  | `{{#structtoglobalpos structure vector\|x y z}}` |
+| `movestop` | Inline |  | `{{movestop}}` |
+| `moveto` | Inline |  | `{{moveto vector}}` / `{{moveto x y z}}` |
+| `moveforward` | Inline |  | `{{moveforward speed}}` |
 
-        // Alle Items im Container lesen
-        var items = csRoot.Items(root.E.S, "MeinContainer");
+### Items & Config
 
-        // Ausgabe auf LCD
-        var output = new System.Text.StringBuilder();
-        foreach (var item in items)
-            output.AppendLine($"{item.Count}x {item.Name}");
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `configattr` | Inline |  | `{{configattr id attrname}}` |
+| `configattrbyname` | Inline |  | `{{configattrbyname name attrname}}` |
+| `configid` | Inline |  | `{{configid name}}` |
+| `configbyid` | Block |  | `{{#configbyid id}}` |
+| `configbyname` | Block |  | `{{#configbyname name}}` |
+| `resourcesforid` | Block |  | `{{#resourcesforid id}}` |
+| `items` | Block |  | `{{#items structure names}}` |
+| `getitems` | Block |  | `{{#getitems structure names}}` |
+| `itemlist` | Block |  | `{{#itemlist list ids}}` |
+| `itemlistarray` | Block |  | `{{#itemlistarray list ids}}` |
+| `maptoid` | Inline |  | `{{maptoid names}}` |
+| `orderbylist` | Block |  | `{{#orderbylist list ids}}` |
 
-        // Auf allen LCD-Panels mit passendem Namen anzeigen
-        var displays = csRoot.Devices(root.E.S, "LCD*");
-        foreach (var lcd in csRoot.GetDevices<Eleon.Modding.ILcd>(displays))
-            lcd.SetText(output.ToString());
-    }
-}
-```
+### LCD
 
-### `IScriptModData` — Der Root-Context (`@root`)
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `settext` | Inline |  | `{{settext lcdBlock text}}` |
+| `settextblock` | Block |  | `{{#settextblock lcdBlock}}` |
+| `gettext` | Block |  | `{{#gettext lcdBlock}}` |
+| `setfontsize` | Inline |  | `{{setfontsize lcdBlock size}}` |
+| `setcolor` | Inline |  | `{{setcolor lcdBlock 'rrggbb'}}` – doppelt registriert, Block-Variante gewinnt |
+| `setbgcolor` | Inline |  | `{{setbgcolor lcdBlock 'rrggbb'}}` |
 
-Jedes C#-Script erhält ein `IScriptModData`-Objekt als Einstiegspunkt:
+### Lichter
 
-| Eigenschaft | Typ | Beschreibung |
-|-------------|-----|-------------|
-| `E` | `IEntityData` | Die aktuelle Entität (Schiff/Basis) |
-| `P` | `IPlayfieldData` | Das aktuelle Playfield |
-| `CsRoot` | `ICsScriptFunctions` | C#-Hilfsfunktionen (Äquivalent zu Handlebars-Helfern) |
-| `Data` | `ConcurrentDictionary<string,object>` | Temporärer Datenspeicher (wie `{{set}}`) |
-| `CacheData` | `ConcurrentDictionary<string,object>` | Persistenter Cache (wie `{{setcache}}`) |
-| `Ids` | `Dictionary<string,string>` | Vordefinierte ID-Listen |
-| `GameTicks` | `ulong` | Aktuelle Spielzeit in Ticks |
-| `CycleCounter` | `int` | Script-Ausführungszähler |
-| `IsElevatedScript` | `bool` | Ob das Script Elevated-Rechte hat |
-| `ConfigEcfAccess` | `IConfigEcfAccess` | Zugriff auf ECF-Konfiguration |
-| `GameOptionsYamlSettings` | `IDictionary<string,object>` | Spieloptionen aus YAML |
-| `DateTimeNow` | `DateTime` | Aktuelle Datum/Uhrzeit |
-| `Version` | `string` | Mod-Version |
-| `Console` | `IConsoleMock` | Konsolenausgabe für Debugging |
-| `SignalEventStore` | `IEventStore` | Signal-Event-Speicher |
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `lights` | Block |  | `{{#lights structure names}}` |
+| `lightcolor` | Inline |  | `{{lightcolor light 'rrggbb'}}` |
+| `lightblink` | Inline |  | `{{lightblink light interval length offset}}` |
+| `lightintensity` | Inline |  | `{{lightintensity light intensity}}` |
+| `lightrange` | Inline |  | `{{lightrange light range}}` |
+| `lightspotangle` | Inline |  | `{{lightspotangle light spotangle}}` |
+| `lighttype` | Inline |  | `{{lighttype light type}}` |
 
-### `IEntityData` — Entitäts-Daten (`root.E`)
+### Signale
 
-| Eigenschaft | Beschreibung |
-|-------------|-------------|
-| `Id` | Entity-ID |
-| `Name` | Name der Entität |
-| `EntityType` | Typ (BA, CV, SV, HV, …) |
-| `Faction` | Fraktionsdaten |
-| `Pos` | Position im Weltkoordinatensystem |
-| `Forward` | Vorwärtsvektor |
-| `S` | `IStructureData` — Strukturdaten |
-| `IsLocal` / `IsPoi` / `IsProxy` | Entitäts-Flags |
-| `BelongsTo` | ID der übergeordneten Entität |
-| `DockedTo` | ID der Dock-Zielstruktur |
-| `ScriptInfos` | Informationen über laufende Scripte |
-| `IsElevated` | Ob Elevated-Rechte vorhanden |
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `signalevents` | Block |  | `{{#signalevents 'name1;name2'}}` |
+| `triggerifsignalgoes` | Block |  | `{{#triggerifsignalgoes 'name1;name2' state}}` |
+| `signals` | Block |  | `{{#signals structure names}}` |
+| `getsignal` | Block |  | `{{#getsignal structure name}}` |
+| `setswitch` | Inline |  | `{{setswitch structure name state}}` |
+| `getswitch` | Block |  | `{{#getswitch structure name}}` |
+| `getswitches` | Block |  | `{{#getswitches structure 'name1;name2'}}` |
+| `stopwatch` | Block |  | `{{#stopwatch startsignal stopsignal [resetsignal]}}` |
 
-Methoden: `MoveForward(speed)`, `MoveTo(direction)`, `MoveStop()`, `GetCurrent()`, `GetCurrentPlayfield()`
+### Teleporter
 
-### `IStructureData` — Strukturdaten (`root.E.S`)
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `teleporters` | Block |  | `{{#teleporters structure names}}` |
+| `setteleporter` | Inline | ✅ | `{{setteleporter structure name destination}}` |
+| `setteleporterdevicename` | Inline | ✅ | `{{setteleporterdevicename structure name devicename}}` |
+| `setteleportertarget` | Inline | ✅ | `{{setteleportertarget structure name target}}` |
+| `setteleporterplayfield` | Inline | ✅ | `{{setteleporterplayfield structure name playfield}}` |
+| `setteleporterorigin` | Inline | ✅ | `{{setteleporterorigin structure name origin}}` |
+| `teleportplayer` | Inline | ⚠️ | `{{teleportplayer player device\|toPos\|x y z [playfieldName]}}` |
 
-| Eigenschaft | Beschreibung |
-|-------------|-------------|
-| `AllCustomDeviceNames` | Alle benutzerdefinierten Gerätenamen |
-| `Items` | Alle Item-Stacks (alle Container) |
-| `ControlPanelSignals` | Signale aus dem Control Panel |
-| `BlockSignals` | Block-Signale |
-| `Passengers` | Alle Passagiere |
-| `Pilot` | Aktueller Pilot |
-| `Players` | Alle Spieler auf der Struktur |
-| `DockedE` | Angedockte Entitäten |
-| `OxygenTank` / `FuelTank` / `PentaxidTank` | Tank-Wrapper |
-| `DamageLevel` | Schadensgrad (0–1) |
-| `IsPowerd` | Ist die Struktur mit Strom versorgt? |
-| `IsReady` | Ist die Struktur bereit? |
-| `IsShieldActive` / `ShieldLevel` | Schildstatus |
-| `BlockCount` / `TriangleCount` / `LightCount` | Statistiken |
-| `TotalMass` | Gesamtmasse |
-| `HasLandClaimDevice` | Hat ein Land Claim Device? |
-| `MinPos` / `MaxPos` | Begrenzungsquader |
-| `SizeClass` | Größenklasse |
-| `LastVisitedTicks` | Letzte Besucher-Zeit |
-| `PlayerCreatedSteamId` | SteamID des Erstellers |
+### Dialog & Chat
 
-Methoden: `GlobalToStructPos(pos)`, `StructToGlobalPos(pos)`, `GetCurrent()`
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `dialog` | Block |  | `{{#dialog player\|id\|signal title body buttons [...]}}` |
+| `dialogbox` | Block |  | `{{#dialogbox player\|id\|signal}}…{{else}}title/body/buttons{{/dialogbox}}` |
+| `chatbysignal` | Block |  | `{{#chatbysignal signalname sender}}` |
+| `chat` | Inline |  | `{{chat sender text}}` |
+| `chatglobal` | Inline | ✅ | `{{chatglobal sender text}}` |
+| `chatserver` | Inline | ✅ | `{{chatserver sender text}}` |
+| `chatplayer` | Inline | ✅ | `{{chatplayer playerId sender text}}` |
+| `chatfaction` | Inline | ✅ | `{{chatfaction factionId sender text}}` |
 
-### `IPlayerData` — Spieler-Daten
+### Logik
 
-| Eigenschaft | Beschreibung |
-|-------------|-------------|
-| `Id` | Spieler-ID |
-| `Name` | Spielername |
-| `Health` / `HealthMax` | Gesundheit |
-| `Oxygen` / `OxygenMax` | Sauerstoff |
-| `Stamina` / `StaminaMax` | Ausdauer |
-| `Food` / `FoodMax` | Nahrung |
-| `BodyTemp` | Körpertemperatur |
-| `Radiation` | Strahlungslevel |
-| `Credits` | Guthaben |
-| `ExperiencePoints` | Erfahrungspunkte |
-| `Kills` / `Died` | Statistiken |
-| `FactionData` / `FactionRole` | Fraktionsdaten |
-| `Origin` | Herkunfts-Byte |
-| `Bag` / `Toolbar` | Inventar (ItemStack-Liste) |
-| `IsPilot` | Ist gerade Pilot? |
-| `DrivingEntity` / `CurrentStructure` | Aktuelle Entität |
-| `SteamId` / `SteamOwnerId` | Steam-IDs |
-| `HomeBaseId` | Heimatbasis-ID |
-| `Ping` | Ping in ms |
-| `UpgradePoints` | Upgrade-Punkte |
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `if` | Block |  | `{{#if value}}…{{else}}…{{/if}}` |
+| `ok` | Block |  | `{{#ok value}}…{{else}}…{{/ok}}` (Alias von `if`) |
+| `not` | Inline |  | `{{not value}}` |
+| `test` | Block |  | `{{#test value 'eq\|neq\|le\|leq\|ge\|geq\|in' compare}}` |
+| `regex` | Block |  | `{{#regex value pattern}}` |
 
-Methoden: `Teleport(pos)`, `Teleport(playfieldName, pos, rot)`
+### Schleifen & Sortierung
 
-### `ICsScriptFunctions` — C#-Hilfsfunktionen (`root.CsRoot`)
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `steps` | Block |  | `{{#steps start end [step] [delay]}}` |
+| `loop` | Block |  | `{{#loop array/dictionary}}` |
+| `sortedeach` | Block |  | `{{#sortedeach array '[+/-f1,+f2]' [reverse]}}` |
+| `sort` | Block |  | `{{#sort array '[+/-f1,+f2]' [reverse]}}` |
+| `orderedeach` | Block |  | `{{#orderedeach array '+/-f1,-f2'}}` |
+| `order` | Block |  | `{{#order array '+/-f1,-f2'}}` |
 
-| Methode | Beschreibung |
-|---------|-------------|
-| `Items(structure, names)` | Items aus Containern lesen |
-| `Move(item, structure, names, maxLimit?)` | Items verschieben |
-| `Fill(item, structure, type, maxLimit?)` | Tank befüllen |
-| `Devices(structure, names)` | Geräte nach Namen suchen |
-| `DevicesOfType(structure, type)` | Geräte nach Typ suchen |
-| `GetDevices<T>(block[])` | Geräte als typisiertes Interface |
-| `GetBlockDevices<T>(structure, names)` | Block+Gerät-Tupel liefern |
-| `Block(structure, x, y, z)` | Einzelnen Block abrufen |
-| `EntitiesById(ids)` | Entitäten nach IDs suchen |
-| `EntitiesByName(names)` | Entitäten nach Namen suchen |
-| `Scroll(content, lines, delay, step?)` | Scroll-Puffer berechnen |
-| `Bar(data, min, max, length, barChar?, bgChar?)` | Fortschrittsbalken erzeugen |
-| `Format(data, format)` | Wert formatieren |
-| `I18n(id)` / `I18n(id, language)` | Item-Name übersetzen |
-| `ToId(names)` | Item-Namen → IDs |
-| `ToName(ids)` | IDs → Item-Namen |
-| `ConfigById(id)` | ECF-Block nach ID |
-| `ConfigByName(name)` | ECF-Block nach Name |
-| `ConfigFindAttribute(id, name)` | ECF-Attribut abrufen |
-| `ResourcesForBlockById(id)` | Rezept-Ressourcen für Item |
-| `ShowDialog(playerId, config, handler, value)` | Dialog anzeigen |
-| `WithLockedDevice(structure, block, action, lockFailed?)` | Mit gegesperrtem Gerät arbeiten |
-| `IsLocked(structure, block)` | Gerät gesperrt? |
-| `FunctionNeedsMainThread(error)` | Main-Thread prüfen |
-| `I18nDefaultLanguage` | Standard-Übersetzungssprache |
+### Mathematik
 
-### SaveGame C#-Scripte: `IScriptSaveGameRootData`
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `vector` | Block |  | `{{#vector x y z}}` |
+| `math` | Block |  | `{{#math lvalue op rvalue [digits]}}` |
+| `calc` | Inline |  | `{{calc lvalue op rvalue [digits]}}` |
+| `min` | Inline |  | `{{min a b}}` |
+| `max` | Inline |  | `{{max a b}}` |
+| `int` | Inline |  | `{{int value}}` |
+| `abs` | Inline |  | `{{abs value}}` |
+| `distance` | Inline |  | `{{distance vectorA vectorB [format]}}` |
 
-SaveGame-Scripte (in `[SaveGame]\Mods\EmpyrionScripting\Scripts\`) verwenden `IScriptSaveGameRootData` (erweitert `IScriptModData`):
+### Daten & JSON
 
-| Eigenschaft | Beschreibung |
-|-------------|-------------|
-| `MainScriptPath` | Pfad zum Script-Verzeichnis |
-| `ModApi` | Zugriff auf die Mod-API |
-| `ScriptPath` | Pfad des aktuellen Scripts |
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `gameticks` | - |  | `{{gameticks}}` Datenwert (nur Root-Kontext), kein registrierter Helper |
+| `datetime` | Inline |  | `{{datetime [format] [utcoffset]}}` |
+| `random` | Block |  | `{{#random start end}}` |
+| `use` | Block |  | `{{#use data}}` |
+| `set` | Inline |  | `{{set key data}}` / `{{set array value}}` / `{{set dict key value}}` |
+| `setcache` | Inline |  | `{{setcache key data}}` |
+| `createdictionary` | Block |  | `{{#createdictionary}}` |
+| `removekey` | Inline |  | `{{removekey dictionary key value}}` |
+| `createarray` | Block |  | `{{#createarray}}` |
+| `removeitem` | Inline |  | `{{removeitem list value}}` |
+| `lookup` | Inline |  | `{{lookup array/dictionary index/key}}` |
+| `lookupblock` | Block |  | `{{#lookupblock array index}}` |
+| `concatarrays` | Block |  | `{{#concatarrays array1 [array2 …]}}` |
+| `setblock` | Block |  | `{{#setblock key}}` / `{{#setblock array}}` / `{{#setblock dict key}}` |
+| `setcacheblock` | Block |  | `{{#setcacheblock key}}` |
+| `split` | Block |  | `{{#split string separator [removeEmpty] [trimChars]}}` |
+| `jsontodictionary` | Block |  | `{{#jsontodictionary string}}` |
+| `fromjson` | Block |  | `{{#fromjson string}}` |
+| `tojson` | Inline |  | `{{tojson object}}` |
+| `trim` | Inline |  | `{{trim string [trimChars]}}` |
+| `concat` | Inline |  | `{{concat a1 a2 …}}` |
+| `substring` | Inline |  | `{{substring text startIndex [length]}}` |
+| `replace` | Inline |  | `{{replace text find replaceTo}}` |
+| `startswith` | Inline |  | `{{startswith text starts [ignoreCase]}}` |
+| `endsswith` | Inline |  | `{{endsswith text ends [ignoreCase]}}` (Name mit doppeltem „s“) |
+| `chararray` | Block |  | `{{#chararray text}}` |
+| `external` | Block |  | `{{#external data [args]}}` |
 
-```csharp
-using EmpyrionScripting.Interface;
+### Formatierung
 
-public class MySaveGameScript
-{
-    public static void Run(IScriptSaveGameRootData root)
-    {
-        // Spieler-Liste aus der Datenbank abrufen ist hier möglich
-        var modApi = root.ModApi;
-        // ... erweiterte Funktionen
-    }
-}
-```
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `i18n` | Inline |  | `{{i18n key\|id [language]}}` |
+| `toid` | Inline |  | `{{toid 'name;name2'}}` |
+| `toname` | Inline |  | `{{toname 'id;id2'}}` |
+| `format` | Inline |  | `{{format data 'format'}}` |
+| `bar` | Inline |  | `{{bar data min max length [char] [bgchar] 'l\|r'}}` |
 
-### Beispiel: Vollständiges C#-Script
+### Datenbank
 
-```csharp
-using EmpyrionScripting.Interface;
-using System.Text;
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `db` | Block |  | `{{#db queryname [top] [orderBy] [additionalWhereAnd] [parameters]}}` |
 
-public class FuelMonitor
-{
-    public static void Run(IScriptModData root)
-    {
-        var csRoot = root.CsRoot;
-        var structure = root.E.S;
+### SaveGame-Scripte
 
-        // Treibstoff-Items suchen
-        var items = csRoot.Items(structure, "Treibstoffcontainer");
-        var sb = new StringBuilder();
-        sb.AppendLine("=== Treibstoffstatus ===");
-
-        foreach (var item in items)
-        {
-            if (item.Key == "EnergyCell")
-            {
-                sb.AppendLine($"Treibstoff: {item.Count} Zellen");
-
-                // Warnung bei weniger als 100
-                if (item.Count < 100)
-                    sb.AppendLine("⚠️ TREIBSTOFF KRITISCH!");
-            }
-        }
-
-        // Auf LCD ausgeben
-        var lcds = csRoot.GetDevices<Eleon.Modding.ILcd>(
-            csRoot.Devices(structure, "LCD Status"));
-        foreach (var lcd in lcds)
-            lcd.SetText(sb.ToString());
-    }
-}
-```
+| Helper | Typ | Elevated | Signatur |
+|---|---|---|---|
+| `fileexists` | Block | SaveGame | `{{#fileexists dir filename}}` |
+| `filelist` | Block | SaveGame | `{{#filelist dir filename [recursive]}}` |
+| `readfile` | Block | SaveGame | `{{#readfile dir filename}}` |
+| `writefile` | Block | SaveGame | `{{#writefile dir filename [append]}}` |
+| `sendmessagetoplayer` | Block | SaveGame | `{{#sendmessagetoplayer playerId}}` |
+| `setdamage` | Inline | SaveGame | `{{setdamage block damage}}` |
+| `settype` | Inline | SaveGame | `{{settype block typeid}}` |
 
 ---
 
@@ -1847,6 +2416,7 @@ public class FuelMonitor
 - [Automation: Moving & Filling](#automation-moving--filling)
 - [Controlling Lights](#controlling-lights)
 - [Controlling Devices](#controlling-devices)
+- [Entity access](#entity-access)
 - [Signals](#signals-1)
 - [Teleporter Control](#teleporter-control)
 - [Chat & Teleport](#chat--teleport-1)
@@ -1862,6 +2432,8 @@ public class FuelMonitor
 - [Configuration & Performance](#configuration--performance)
 - [Predefined ID Lists](#predefined-id-lists)
 - [Ore and Ingot IDs](#ore-and-ingot-ids)
+- [Technical Reference](#technical-reference)
+- [Helper Reference (complete)](#helper-reference-complete)
 
 ---
 
@@ -2042,10 +2614,14 @@ EmpyrionScripting uses [Handlebars.Net](https://github.com/rexm/Handlebars.Net):
 | Syntax | Meaning |
 |--------|---------| 
 | `{{Variable}}` | Outputs a variable's value |
-| `{{#block}}...{{/block}}` | Block helper (loop or condition) |
-| `{{#block}}...{{else}}...{{/block}}` | Block with alternative branch |
-| `{{helper arg1 arg2}}` | Helper with parameters |
+| `{{#if cond}}...{{else}}...{{/if}}` | Handlebars builtin: condition |
+| `{{#each list}}...{{/each}}` | Handlebars builtin: loop |
+| `{{helper arg1 arg2}}` | Inline helper with parameters |
+| `{{#helper arg1 arg2}}...{{else}}...{{/helper}}` | Block helper with alternative branch |
+| `{{#block E.S x y z}}...{{/block}}` | EmpyrionScripting helper: read the block at structure position (x,y,z); the body renders with the block data as context |
 | `@root.Data.key` | Access stored data |
+
+> ⚠️ **Important – inline vs. block helpers:** block helpers must always be written with a closing tag (`{{#helper …}}…{{/helper}}`) and **cannot** be used inside subexpressions `( … )` (compile error). Inline helpers are written without a closing tag and can be used in `( … )`.
 
 ---
 
@@ -2103,11 +2679,13 @@ All items on the ship:
 
 ### Retrieve items and process further: `getitems`
 
-Returns a list that can be further processed by other commands:
+`getitems` passes all found items to the block as an **array** – as with `itemlistarray`, they are iterated with `{{#each this}}`:
 
 ```
 {{#getitems E.S 'Storage1;Storage2'}}
+{{#each this}}
 {{Count}}x {{i18n Key}}
+{{/each}}
 {{/getitems}}
 ```
 
@@ -2153,15 +2731,50 @@ Targets:LCD Sorted Inventory
 {{/orderedeach}}
 ```
 
-> `-Count` = descending, `+Count` = ascending. Multiple fields: `'-Count,+Key'`
+> `-Count` = descending, `+Count` = ascending. Multiple fields: `'-Count,+Key'` (separate with `;` or `,`). For `orderedeach` the sign is **required** – a field without a sign is not found and the `{{else}}` block runs instead. An optional third argument is ignored – always set the direction via the sign.
+
+### Sorting with `sortedeach`, `sort` and `order`
+
+| Helper | Context in the block | Sorting |
+|--------|----------------------|---------|
+| `sortedeach` | one element at a time | one or more fields (`'+Field'`/`'-Field'`, sign optional) |
+| `sort` | the whole sorted array | one or more fields (sign optional) |
+| `orderedeach` | one element at a time | multiple fields (sign required) |
+| `order` | the whole sorted array | multiple fields (sign required) |
+
+```
+{{#sortedeach E.S.Items '-Count'}}         ← per element, descending by amount
+{{Count}}x {{i18n Key}}
+{{/sortedeach}}
+
+{{#sort E.S.Items 'Key'}}                  ← whole array at once, ascending by name
+{{#each this}}
+{{Count}}x {{i18n Key}}
+{{/each}}
+{{/sort}}
+
+{{#order E.S.Items '-Count,+Key'}}         ← first amount descending, then name
+{{#each this}}
+{{Count}}x {{i18n Key}}
+{{/each}}
+{{/order}}
+```
+
+> Empty lists or a missing sort field trigger the `{{else}}` block. `sortedeach`/`sort` sort by one or more fields (fields without a sign are sorted ascending; an optional third argument `true` reverses the order of unsigned fields); for sorting by item-ID lists `orderbylist` is the better choice.
 
 ### Sort items by ID list: `orderbylist`
 
+`orderbylist` sorts a list according to a given ID order (ranges like `4296-4302` are supported) and passes it as an **array** – the individual items are accessible with `{{#each this}}`:
+
 ```
 {{#orderbylist E.S.Items '4297;4298;4299'}}
+{{#each this}}
 {{Count}}x {{i18n Key}}
+{{/each}}
 {{/orderbylist}}
 ```
+
+Items without a match in the ID list are moved to the end; if the list is empty, the `{{else}}` block runs.
 
 ### Filter items as array: `itemlistarray`
 
@@ -2199,6 +2812,8 @@ Targets:LCD My Items
 
 ---
 
+## Conditions & Logic
+
 ### Comparisons: `test`
 
 ```
@@ -2211,13 +2826,15 @@ Less than 100 available.
 
 | Operator | Meaning | Example |
 |----------|---------|---------|
-| `eq` or `=` | Equal | `{{#test Name eq 'IronOre'}}` |
-| `neq` or `!=` | Not equal | `{{#test Count neq 0}}` |
-| `leq` or `<=` | Less than or equal | `{{#test Count leq 1000}}` |
-| `le` or `<` | Less than | `{{#test Count le 100}}` |
-| `geq` or `>=` | Greater than or equal | `{{#test Count geq 500}}` |
-| `ge` or `>` | Greater than | `{{#test TankFuel ge 50}}` |
-| `in` | In a list | `{{#test Id in '4297,4298'}}` |
+| `eq` | Equal | `{{#test Name eq 'IronOre'}}` |
+| `neq` | Not equal | `{{#test Count neq 0}}` |
+| `leq` | Less than or equal | `{{#test Count leq 1000}}` |
+| `le` | Less than (strict) | `{{#test Count le 100}}` |
+| `geq` | Greater than or equal | `{{#test Count geq 500}}` |
+| `ge` | Greater than (strict) | `{{#test TankFuel ge 50}}` |
+| `in` | In a list (separators `, ; # +`; ranges like `4296-4302`) | `{{#test Id in '4297,4298'}}` |
+
+> ⚠️ Use only the word forms: quoted symbols (`'=='`, `'!='`, `'<='`, `'>='`, `'<'`, `'>'`) are accepted by `test`, but unquoted symbols like `=`, `!=`, `<=`, `>=`, `<` or `>` are not processed correctly by the Handlebars parser (compile errors or wrong arguments). Operators for `math`/`calc`, on the other hand, must always be **quoted** (e.g. `'*'`).
 
 **Range check with `in`:**
 
@@ -2251,12 +2868,20 @@ Low stock:
 
 ### `if` and `ok`
 
+`if` and `ok` are identical (alias names): a "true" value runs the block; empty values, `false` and the number `0` trigger `{{else}}`. They accept exactly **one** argument; any other non-empty text counts as true.
+
 ```
 {{#if E.S.Pilot.Id}}
 Pilot: {{E.S.Pilot.Name}}
 {{else}}
 No pilot on board
 {{/if}}
+
+{{#ok E.S.Pilot.Id}}
+Pilot: {{E.S.Pilot.Name}}
+{{else}}
+No pilot on board
+{{/ok}}
 ```
 
 ### Negation: `not`
@@ -2267,13 +2892,19 @@ No pilot on board
 {{/if}}
 ```
 
+> `not` is an inline helper and only works on boolean values and numbers (`0` → `True`, `1` → `False`, empty → `True`). Plain text is output unchanged; there is no `{{#not}}…{{/not}}` block form.
+
 ### Regular expressions: `regex`
 
 ```
 {{#regex Name 'Iron.*'}}
 Found: {{.}}
+{{else}}
+No match
 {{/regex}}
 ```
+
+> `regex` takes exactly two arguments (text, pattern). The context in **both** branches is the match object: `{{.}}` or `{{Value}}` = the matched text, `{{Index}}` = match position. `{{else}}` runs when no match is found. Groups (`{{Groups}}`) cannot be accessed from the template (the template engine does not support indexer properties).
 
 ---
 
@@ -2306,22 +2937,24 @@ Targets:LCD Inventory
 {{/scroll}}
 ```
 
-Parameters: `{{#scroll Lines Delay [StepSize]}}`
+Parameters: `{{#scroll Lines DelayCycles [StepSize]}}`
 
 ```
-{{#scroll 5 2 2}}    ← 5 visible lines, 2 second pause, 2 lines per step
+{{#scroll 5 2 2}}    ← 5 visible lines, 2 cycles pause, 2 lines per step
 ```
+
+> `scroll` only scrolls when the block delivers more lines than `Lines`.
 
 ### Intervals: `intervall`
 
-Alternates between content at a time interval (in seconds):
+Alternates between content after a fixed number of **script cycles** (not a time value – in InGame scripts one cycle takes about 1 second, in SaveGame scripts about 10 seconds):
 
 ```
 Targets:LCD Status
 {{#intervall 5}}
-Content A (shown for 5 seconds)
+Content A (for 5 cycles)
 {{else}}
-Content B (shown for 5 seconds)
+Content B (for 5 cycles)
 {{/intervall}}
 ```
 
@@ -2363,9 +2996,11 @@ Fridge 2:
 
 ```
 {{fontsize 8}}     ← Small
-{{fontsize 15}}    ← Medium (default)
+{{fontsize 15}}    ← Medium
 {{fontsize 25}}    ← Large
 ```
+
+> `fontsize` takes exactly one argument and affects the entire following script; the mod does not set a default value (without a call, the game's default size applies).
 
 ### Progress bar: `bar`
 
@@ -2374,6 +3009,8 @@ Fridge 2:
 {{bar TankFuel 0 1000 20 '█' '░'}}     ← Custom fill/background chars
 {{bar Count 0 500 15 '|' '-' 'r'}}     ← Right-aligned ('r')
 ```
+
+> ⚠️ `min` is not treated as a zero point: the fill amount is the value divided by the span `max-min` – `{{bar Value 10 20 10}}` completely fills a 10-character bar at `Value = 15`, and values outside `min..max` produce an empty or overfull bar. Standard characters: `█` (fill) and `░` (background).
 
 ### Alarm display example (Red/Green)
 
@@ -2392,6 +3029,10 @@ Targets:LCD Alarm
 
 ### Stepped display: `steps`
 
+`steps` is not a loop: each script cycle outputs exactly **one** value (`{{this}}`), then the counter advances – after all cycles the sequence starts again from the beginning. `Step` and `Delay` are optional: `{{#steps Start End}}` (1 step per cycle) or `{{#steps Start End Step DelayCycles}}` – the step size per cycle is `Step`/`DelayCycles`.
+
+> ⚠️ The output is produced by integer division: `(1 + i·Step)/DelayCycles` (ascending, `i` = 0, 1, 2 …). In ascending runs the start value does not affect the output, and the last value can overshoot `End` by up to one step – the example `0 100 10 2` therefore yields `0, 5, 10 … 105`.
+
 ```
 {{#steps 0 100 10 2}}
 Progress: {{this}}%
@@ -2400,8 +3041,10 @@ Progress: {{this}}%
 
 ### Random values: `random`
 
+Outputs one random integer per cycle in the range `Start` (inclusive) to `End` (exclusive) – for a dice roll use `1 7`:
+
 ```
-{{#random 1 6}}
+{{#random 1 7}}
 Dice roll: {{this}}
 {{/random}}
 ```
@@ -2412,21 +3055,23 @@ Dice roll: {{this}}
 
 ### Basic arithmetic: `math` and `calc`
 
-`math` outputs the result directly. `calc` can be used inline in other expressions:
+`math` is a **block helper**: the result is available in the block context and printed there with `{{.}}`. `calc` is an inline helper that writes the result directly and can be used in subexpressions `( … )`. **Operators must always be quoted** – `*`, `/` and `%` without quotes disappear in the Handlebars parser. Exactly **one operator** per call is possible; for multiple calculation steps, nest the calls.
 
 ```
-{{math Count * 5}}                          ← Output: result
-{{math TankFuel / TankFuelMax 2}}           ← Division, 2 decimal places
-{{bar (calc TankFuel / TankMax * 100) 0 100 20}}   ← calc used inline
+{{#math Count '*' 5}}{{.}}{{/math}}                    ← result as text
+{{#math TankFuel '/' TankFuelMax 2}}{{.}}{{/math}}     ← division, 2 decimal places
+{{bar (calc (calc TankFuel '/' TankMax 4) '*' 100) 0 100 20}}   ← two calc calls nested
 ```
 
 | Operator | Meaning |
 |----------|---------|
-| `+` | Addition |
-| `-` | Subtraction |
-| `*` | Multiplication |
-| `/` | Division |
-| `%` | Modulo |
+| `'+'` | Addition |
+| `'-'` | Subtraction |
+| `'*'` | Multiplication |
+| `'/'` | Division |
+| `'%'` | Modulo |
+
+> ⚠️ Numeric output follows the configured system culture (e.g. `0,25` with de-DE). If a helper reads the result of a subexpression (e.g. `(calc …)` inside `math`), the decimal separator is ignored – `0,25` becomes `25`. Use a higher `calc` precision (e.g. 4 decimal places) for intermediate values.
 
 ### Other math functions
 
@@ -2434,30 +3079,34 @@ Dice roll: {{this}}
 {{min A B}}       ← Smaller of the two values
 {{max A B}}       ← Larger of the two values
 {{abs Value}}     ← Absolute value
-{{int Value}}     ← Integer part (floor)
+{{int Value}}     ← Integer part (rounded toward zero)
 ```
 
 ### Distance: `distance`
 
 ```
-{{distance PosA PosB}}            ← Distance between two vectors
-{{distance PosA PosB '0.0'}}      ← With format string (one decimal place)
+{{distance PosA PosB}}              ← Distance between two vectors
+{{distance PosA PosB '{0:0.0}'}}    ← With format string (must contain {0}; one decimal place)
 ```
 
 ### Vectors: `vector`
 
+`vector` is a block helper and needs exactly three numbers as arguments. The vector is available in the block context and printed there via `{{x}}`, `{{y}}` and `{{z}}` (case-insensitive):
+
 ```
-{{#use (vector 100 200 300)}}
-My vector: {{X}} / {{Y}} / {{Z}}
-{{/use}}
+{{#vector 100 200 300}}
+My vector: {{x}} / {{y}} / {{z}}
+{{/vector}}
 ```
 
 ### Game ticks: `gameticks`
 
+`gameticks` is not a function helper but a data value of the script context (`root.GameTicks`) – it outputs the game runtime in ticks (20 ticks = 1 second):
+
 ```
 Game time: {{gameticks}} ticks
-= {{math gameticks / 20 0}} seconds
-= {{math gameticks / 1200 1}} minutes
+= {{#math gameticks '/' 20 0}}{{.}}{{/math}} seconds
+= {{#math gameticks '/' 1200 1}}{{.}}{{/math}} minutes
 ```
 
 ---
@@ -2469,18 +3118,25 @@ Game time: {{gameticks}} ticks
 Moves items from one container to another (within or between structures):
 
 ```
-{{move Item @root.E.S 'TargetStorage'}}
-{{move Item @root.E.S 'TargetStorage' 500}}    ← Maximum 500 items in target container
+{{#move Item @root.E.S 'TargetStorage'}}
+{{Count}}x item {{Id}}: {{Source}} → {{Destination}}
+{{/move}}
+
+{{#move Item @root.E.S 'TargetStorage' 500}}{{/move}}   ← keep a maximum of 500 items in the target container
 ```
+
+`move` is a block helper: the block is rendered once per executed move and provides the move info (`Count`, `Id`, `Source`, `Destination`). `{{else}}` runs when nothing was moved.
 
 ### Fill tanks: `fill`
 
 Fills fuel, O2, or pentaxid tanks:
 
 ```
-{{fill Item @root.E.S 'FuelTank'}}        ← Fill to 100%
-{{fill Item @root.E.S 'FuelTank' 80}}     ← Fill to maximum 80%
+{{#fill Item @root.E.S 'Fuel'}}{{/fill}}          ← fill to 100%
+{{#fill Item @root.E.S 'Fuel' 80}}{{/fill}}       ← fill to maximum 80%
 ```
+
+> Valid tank types: `'Oxygen'`, `'Fuel'` or `'Pentaxid'`. The 4th parameter (fill limit 0–100) is optional. Inside the block the move info is available per refill operation.
 
 **Practical example: Automatic fuel refilling**
 
@@ -2489,7 +3145,7 @@ Targets:LCD Tank Status
 === Tank Status ===
 {{#items E.S 'Supply Container'}}
 {{#test Key eq 'EnergyCell'}}
-{{fill this @root.E.S 'Main Tank'}}
+{{#fill this @root.E.S 'Fuel'}}{{/fill}}
 Filling fuel…
 {{/test}}
 {{/items}}
@@ -2497,24 +3153,38 @@ Filling fuel…
 
 ### Deconstruct a structure: `deconstruct`
 
-Dismantles a structure and puts the parts in a container:
+Dismantles a **foreign** structure block by block and stores the parts in containers of your own structure:
 
 ```
-{{deconstruct Entity 'ScrapStorage'}}
+{{#entitybyname 'TargetStructure'}}
+{{#deconstruct this 'ScrapStorage'}}
+Processed: {{CheckedBlocks}} / {{TotalBlocks}} blocks – Removed: {{RemovedBlocks}}
+{{/deconstruct}}
+{{/entitybyname}}
 ```
 
-> ⚠️ The core of the structure must be named `Core-Destruct-[ID]` (where ID is the entity ID of the structure).  
-> Costs: default 100 credits per 10 blocks (`DeconstructSalary` in Configuration.json).
+- `Entity`: entity data of the target structure (e.g. from `{{#entitybyname}}` or `{{#entitiesbyid}}`) – your own structure is never deconstructed
+- `TargetContainer`: target container of your **own** structure (wildcards and multiple names allowed)
+- Optional 3rd parameter: alternative core prefix (default `Core-Destruct`; in elevated scripts a numeric entity ID instead – it must equal the entity ID of the target structure, then no named core is required)
+- Optional 4th parameter: item IDs that are deleted outright instead of being stored (`'4297,4298-4302'`)
+
+> ⚠️ The core of the target structure must be named `Core-Destruct-[ID]` (ID = entity ID of the target structure) and be listed in `HarvestCoreTypes` (Configuration.json).  
+> Costs: default 10 currency cards per 10 blocks (`DeconstructSalary` in Configuration.json); the salary is paid from the **first target container**.  
+> Inside the block the context is `ProcessBlockData` (`Name`, `TotalBlocks`, `CheckedBlocks`, `RemovedBlocks`, `MinPos`/`MaxPos`); the block is rendered per processed block section (time-limited across several cycles). If the target container, core or salary is missing, the `{{else}}` block runs.
 
 ### Recycling: `recycle`
 
 Like `deconstruct`, but returns raw materials based on recipes:
 
 ```
-{{recycle Entity 'RecycleStorage'}}
+{{#entitybyname 'TargetStructure'}}
+{{#recycle this 'RecycleStorage'}}
+Processed: {{CheckedBlocks}} / {{TotalBlocks}} blocks – Removed: {{RemovedBlocks}}
+{{/recycle}}
+{{/entitybyname}}
 ```
 
-> ⚠️ Core must be named `Core-Recycle-[ID]`. Costs: default 200 credits per 10 blocks.
+> ⚠️ Core must be named `Core-Recycle-[ID]` (alternative prefix as 3rd parameter possible). Costs: default 20 currency cards per 10 blocks (`RecycleSalary` in Configuration.json). Context (`ProcessBlockData`) and `{{else}}` behavior as with `deconstruct`. Optional 4th parameter: item IDs that are deleted outright (`'4297,4298-4302'`).
 
 ### Empty container: `trashcontainer`
 
@@ -2528,18 +3198,34 @@ Like `deconstruct`, but returns raw materials based on recipes:
 
 ### Harvest plants: `harvest`
 
+`harvest` is a **block helper**: the body is rendered per found plant with the harvest information from the configuration (`{{Name}}`, `{{DropOnHarvestId}}`, `{{DropOnHarvestCount}}`) as context:
+
 ```
-{{harvest E.S Device gx gy gz}}
-{{harvest E.S Device gx gy gz true}}    ← true = also remove dead plants
+{{#devices E.S 'Planter*'}}
+{{#harvest E.S this 'TargetContainer' gx gy gz true}}
+{{Name}} harvested
+{{else}}
+No harvest result or not enough gardener salary
+{{/harvest}}
+{{/devices}}
 ```
 
-> Requires a Gardener NPC (crew) and money in the fridge as payment.
+Parameters: `structure` – `planter device names` (wildcards allowed) – **`target container` (required)** – gardener position `gx gy gz` – optional `true` (also removes dead plants, salary ×100).
+
+> A gardener device block must stand at position `gx gy gz`; money in the target container is required as payment (default 10 currency cards per harvest, `GardenerSalary` in Configuration.json). Missing devices, gardeners or containers are printed as error text; `{{else}}` runs on insufficient salary or a missing harvest result.
 
 ### Pick up and replant
 
 ```
-{{pickupplants E.S Device gx gy gz}}      ← Pick up plants
-{{replantplants E.S Target}}              ← Replant (only without playfield change!)
+{{#pickupplants E.S Device 'TargetContainer' gx gy gz}}   ← pick up plants (salary ×10)
+{{Name}} picked up
+{{/pickupplants}}
+
+{{#replantplants E.S 'TargetContainer'}}                   ← replant (uses the pick-up cache; only without playfield change!)
+{{Id}} replanted at {{X}}/{{Y}}/{{Z}}
+{{else}}
+No pick-up cache from a previous pickupplants
+{{/replantplants}}
 ```
 
 ---
@@ -2598,9 +3284,11 @@ Targets:LCD Light Status
 
 ### Devices by type: `devicesoftype`
 
+Valid device types: `Container`, `AmmoCntr`, `Fridge`, `HarvestCntr`, `LCD`, `Light`, `Portal`, `Teleporter` (multiple: `'Container;Fridge'`):
+
 ```
-{{#devicesoftype E.S 'Generator'}}
-{{setactive this false}}
+{{#devicesoftype E.S 'Light'}}
+{{lightcolor this 'ff0000'}}
 {{/devicesoftype}}
 ```
 
@@ -2613,13 +3301,83 @@ Targets:LCD Light Status
 
 ### Check if device is locked: `islocked`
 
+Checks whether a device at a structure position is blocked by another script. The second argument accepts a **position (x y z)** or a block data record (e.g. `this` from `{{#block}}` or `{{#devices}}`) – not a device name:
+
 ```
-{{#islocked E.S 'MyContainer'}}
-Container is locked
+{{#islocked E.S 2 6 0}}
+Device is locked
 {{else}}
-Container is available
+Device is free
 {{/islocked}}
 ```
+
+---
+
+## Entity access
+
+Find foreign structures (and other entities of the playfield) – all four helpers are block helpers and return `EntityData` (`Id`, `Name`, `Distance`, `Position`, …).
+
+### Find an entity by name: `entitybyname`
+
+```
+Targets:LCD Neighbor Ship
+{{#entitybyname 'Salvage Ship'}}
+Found: {{Name}} ({{Id}}), distance {{Distance}}
+{{else}}
+No structure with exactly this name within range
+{{/entitybyname}}
+```
+
+Parameters: `{{#entitybyname Name [MaxDistance]}}`
+- Exact name (no wildcards). For wildcards use `entitiesbyname`.
+- `MaxDistance` optional: can only lower the configuration value `EntityAccessMaxDistance` (default 500).
+- Without `MaxDistance`: elevated scripts without limit, all others up to `EntityAccessMaxDistance`.
+- `EntityAccessMaxDistance = 0` disables the entity tags completely (neither block nor `{{else}}`).
+- Inside the block the context is the found entity.
+
+### Find entities with wildcards: `entitiesbyname`
+
+```
+{{#entitiesbyname 'Base*'}}
+{{#each this}}
+{{Name}} ({{Id}}) – {{Distance}}
+{{/each}}
+{{/entitiesbyname}}
+```
+
+Parameters: `{{#entitiesbyname Names [MaxDistance] [Types]}}`
+- Wildcards: `*`, `Base*`, `*station*`, list separated with `;` or `,` (`'Base*;Fortress*'`), case-insensitive.
+- Context is an **array** → process with `{{#each this}}` or `{{#sortedeach this 'Distance'}}`.
+- `MaxDistance`: without elevated max `EntityAccessMaxDistance`; with elevated unlimited.
+- `Types` (e.g. `'BA;SV'`) is **only allowed in elevated scripts** and searches all entities of the playfield.
+
+### Find an entity by id: `entitybyid`
+
+```
+{{#entitybyid 4297}}
+{{Name}} ({{Id}}) – {{Distance}}
+{{else}}
+Not found
+{{/entitybyid}}
+```
+
+Parameters: `{{#entitybyid ID}}` – exactly one argument (numeric). No distance limit.
+
+> ⚠️ A non-numeric argument skips the tag completely – neither the block nor `{{else}}` runs.
+
+### Find entities by id: `entitiesbyid`
+
+```
+{{#entitiesbyid '4297;4299'}}
+{{#each this}}{{Name}} ({{Id}}) – {{Distance}}{{/each}}
+{{else}}
+None of these entities found
+{{/entitiesbyid}}
+```
+
+Parameters: `{{#entitiesbyid IDs}}` – exactly one argument, IDs separated with `;` or `,`, wildcards possible (`'429*'`). No distance limit.
+
+**Converting positions:** `{{#structtoglobalpos E.S x y z}}` (structure → world) and `{{#globaltostructpos E.S wx wy wz}}` (world → structure, four arguments) work with the same entity/structure data – see [Position functions](#position-functions).
 
 ---
 
@@ -2629,51 +3387,83 @@ Container is available
 
 ```
 {{#signals E.S 'Signal*'}}
-Signal: {{Name}} — State: {{State}}
+{{#each this}}
+Signal: {{Name}} - State: {{State}}
+{{/each}}
 {{/signals}}
 ```
 
-Returns all signals (ControlPanel + block signals) matching the name pattern. Each signal has properties `Name`, `State`, `Index`, and `BlockPos`.
+Returns all signals (ControlPanel + block signals) matching the name pattern, **sorted by name**. The block context is the list of signals – the individual signals are reachable via `{{#each this}}` and have the properties `Name`, `State`, `Index` and `BlockPos`. If there are no matches, the `{{else}}` block runs.
+
+> ⚠️ **Note on names:** for block signals, `Name` returns the internal complete signal name – without the display-name prefix (base name) that the game shows. The name shown on the LCD may therefore differ from the name set in the game.
 
 ### Read signal state: `getsignal`
 
 ```
-Signal state: {{getsignal E.S 'MySignal'}}
+{{#getsignal E.S 'MySignal'}}
+Signal state: {{.}}
+{{/getsignal}}
 ```
+
+The context is the signal state (`True`/`False`), the block is always rendered – also for an unknown signal name (then with an empty value, without `{{else}}`).
 
 ### Read/set switches
 
+`getswitch` passes **one single** block data record, `getswitches` a **list** (with `{{#each this}}`) – each with the properties `SwitchState`, `CustomName` and `Position` (`{{Position.X}}`/`{{Position.Y}}`/`{{Position.Z}}`); `setswitch` is an inline helper:
+
 ```
-Switch: {{getswitch E.S 'MySwitch'}}
-All matching: {{getswitches E.S 'Switch*'}}
-{{setswitch E.S 'MySwitch' true}}
+{{#getswitch E.S 'MySwitch'}}
+Switch: {{CustomName}} = {{SwitchState}}
+{{else}}
+Switch not found
+{{/getswitch}}
+
+{{#getswitches E.S 'Switch*'}}
+{{#each this}}
+{{CustomName}} = {{SwitchState}}
+{{/each}}
+{{/getswitches}}
+
+{{setswitch E.S 'MySwitch' true}}     ← set the switch
 {{setswitch E.S 'MySwitch' false}}
 ```
+
+> `setswitch` searches device names **and** block signal names; anything other than `true` is set to `false`. ⚠️ In SinglePlayer scripts `setswitch` is a no-op (without output).
 
 ### Query signal events: `signalevents`
 
 ```
 {{#signalevents 'Signal1;Signal2'}}
-Signal triggered by: {{Player.Name}} at {{Time}}
+{{#each this}}
+Signal {{Name}} triggered by {{TriggeredByPlayer.Name}} at {{TimeStamp}}
+{{/each}}
+{{else}}
+No events since the last call
 {{/signalevents}}
 ```
+
+The block runs per found signal name, the context is the list of that signal's events (newest first) – address the events themselves via `{{#each this}}` (`Name`, `State`, `TimeStamp`, `TriggeredByPlayer`, `TriggeredByEntityId`). Without an elevated script `TriggeredByPlayer` is limited to `Id` and `Name`; the per-signal storage holds max. 10 events.
 
 ### Trigger when signal changes: `triggerifsignalgoes`
 
 ```
 {{#triggerifsignalgoes 'DoorSensor' true}}
-Door was opened by {{Name}}!
+Door was opened by {{TriggeredByPlayer.Name}}!
 {{/triggerifsignalgoes}}
 ```
+
+`triggerifsignalgoes` takes exactly two arguments (signal name, desired state) and is an **edge trigger**: the block is rendered only if the signal state changed since the last script cycle – at most one event per cycle (context = the signal event, properties as with `signalevents`). An `{{else}}` runs only if no signal name matches; for a matching signal without a state change nothing is rendered.
 
 ### Stopwatch: `stopwatch`
 
 ```
 Targets:LCD Race Time
 {{#stopwatch 'RaceStart' 'RaceFinish' 'Reset'}}
-Last time: {{.}}
+{{Pos}}. {{Name}} — {{TimeTaken}}
 {{/stopwatch}}
 ```
+
+`stopwatch` expects start, stop (and optional reset) signal names. Start/stop/reset events are **consumed** when read (each event counts only once). The block runs per ranking entry; context: `Pos`, `Name`, `Start`, `Stop`, `TimeTaken`, `BestTimeTaken`. Running measurements continue until the current time; if the ranking is empty, `{{else}}` runs.
 
 ---
 
@@ -2726,19 +3516,25 @@ Each teleporter object exposes the following `ITeleporterData` properties:
 
 ## Chat & Teleport
 
-### Chat message to structure owner
+### Chat message to faction/owner
 
 ```
 {{chat 'Server' 'Your fuel is almost empty!'}}
 ```
 
+Parameters: `{{chat sender text}}` – exactly two arguments. The message goes to the structure's faction (or to the owner for players without a faction).
+
 ### Chat on signal: `chatbysignal`
+
+> ⚠️ Requires a current signal event: the message goes to the player who last triggered the signal – nothing happens without a matching event.
 
 ```
 {{#chatbysignal 'EntrySensor' 'Base'}}
 Welcome to our base, {{Name}}!
 {{/chatbysignal}}
 ```
+
+Parameters: `{{#chatbysignal SignalName sender}}` – exactly two arguments; the block content (with line breaks) is the message. The block context is the triggered player, but only with limited data (`Name`, `Id`).
 
 ### Admin chat (elevated/admin scripts only)
 
@@ -2752,10 +3548,18 @@ Welcome to our base, {{Name}}!
 ### Teleport player: `teleportplayer`
 
 ```
-{{teleportplayer Player 'TeleportPad'}}             ← To a device on the structure
+{{#devices E.S 'TeleportPad'}}
+{{teleportplayer Player this}}                     ← To a device on the structure
+{{/devices}}
+
+{{#vector 100 200 -500}}
+{{teleportplayer Player this 'PlayfieldName'}}    ← Coordinates as Vector3 (elevated only!)
+{{/vector}}
+
+{{teleportplayer Player 100 200 -500}}             ← To world coordinates (elevated only!)
 ```
 
-> `x y z` world coordinates are only allowed in elevated scripts.
+Two arguments are required (player, target). Target: a block data record (e.g. `this` from `{{#devices}}`) is allowed without elevated; `Vector3` (`this` from `{{#vector}}` or properties like `{{Pos}}`) and `x y z` world coordinates only in elevated scripts. Playfield name: directly after a block or `Vector3` target (3rd argument) or after `x y z` (5th argument) – elevated scripts only.
 
 ---
 
@@ -2764,35 +3568,46 @@ Welcome to our base, {{Name}}!
 ### Simple dialog: `dialog`
 
 ```
-{{#dialog Player 'Title' 'Message'}}
-OK|Cancel
+{{#dialog Player 'Title' 'Message' 'OK;Cancel'}}
+{{Player.Name}} chose button {{ButtonIdx}}
 {{/dialog}}
 ```
 
-### Dialog as block: `dialogbox`
+Parameters: `{{#dialog Player|PlayerId|SignalName Title Message Buttons [EnterButtonNr] [EscButtonNr] [MaxChars] [Template] [CloseOnLink] [DialogData] [Placeholders]}}` – title, message and buttons are required (at least four arguments). The buttons are separated with a **semicolon**. The first argument can be a player data record, a player ID or a signal name (the dialog appears at the player who triggered the signal). The block is rendered once the result is available (in the following cycle; context: `ButtonIdx`, `Link`, `PlayerInput`, `Player`, `DialogData`).
+
+### Dialog with content from the block: `dialogbox`
 
 ```
-{{#dialogbox 'DoorSignal'}}
-Please choose:
+{{#dialogbox 'DoorSignal' 0}}
+{{Player.Name}} chose button {{ButtonIdx}}
+{{else}}
+Please choose
 Do you want to enter?
-Yes|No|Cancel
+Yes;No;Cancel
 {{/dialogbox}}
 ```
 
-First line of the `{{else}}` block = title, last line = buttons, lines in between = body.
+Here the dialog content comes from the `{{else}}` block (context there: the player data record): first line = title, last line = buttons (separated with `;`), lines in between = text. The main block renders the result (context: `ButtonIdx`, `Link`, `PlayerInput`, `Player`, `DialogData`). Parameters: `{{#dialogbox Player|PlayerId|SignalName EnterButtonNr [EscButtonNr] [MaxChars] [Template] [DialogData] [Placeholders] [CloseOnLink]}}` – after the first argument the enter button number is required (`0` = no binding); `CloseOnLink` defaults to `true`.
 
 ---
 
 ## JSON & Data Structures
 
 ```
-{{#use (fromjson '{"name":"Test","value":42}')}}
+{{#fromjson '{"name":"Test","value":42}'}}
 Name: {{name}}, Value: {{value}}
-{{/use}}
+{{/fromjson}}
 
-{{tojson SomeObject}}         ← Output object as JSON string
-{{jsontodictionary jsonStr}}  ← Convert JSON to dictionary
+{{tojson SomeObject}}         ← output object as JSON string (inline helper)
+
+{{#jsontodictionary jsonStr}}
+{{#each this}}
+{{Key}}: {{Value}}
+{{/each}}
+{{/jsontodictionary}}
 ```
+
+`fromjson` and `jsontodictionary` are block helpers: the parsed object becomes the block context.
 
 ### Caching data
 
@@ -2801,14 +3616,14 @@ Name: {{name}}, Value: {{value}}
 {{#use @root.Data.myKey}}...{{/use}}      ← Retrieve
 
 {{setcache 'myKey' SomeData}}             ← Persists between script runs
-{{#use @root.CacheData.myKey}}...         ← Retrieve
+{{#use @root.CacheData.myKey}}...{{/use}}      ← Retrieve
 ```
 
 **Store rendered block content as data value:**
 
 ```
 {{#setblock 'myKey'}}
-Calculated: {{math TankFuel / TankFuelMax * 100 1}}%
+Calculated: {{#math TankFuel '/' TankFuelMax 1}}{{.}}{{/math}}%
 {{/setblock}}
 {{#use @root.Data.myKey}}...{{/use}}
 
@@ -2823,45 +3638,67 @@ Calculated: {{math TankFuel / TankFuelMax * 100 1}}%
 ### Arrays and Dictionaries
 
 ```
-{{#use (createarray)}}
+{{#createarray}}
 {{set this 'Value1'}}
 {{set this 'Value2'}}
 First value: {{lookup this 0}}
-{{/use}}
+{{/createarray}}
 
-{{#use (createdictionary)}}
+{{#createdictionary}}
 {{set this 'key' 'value'}}
-{{/use}}
+{{/createdictionary}}
 
-{{concatarrays Array1 Array2}}    ← Combine arrays
-{{loop Array}}...{{/loop}}        ← Iterate over array/dictionary
+{{#concatarrays Array1 Array2}}   ← combine arrays (or dictionaries), result in the block
+{{#each this}}{{this}} {{/each}}
+{{/concatarrays}}
+
+{{#loop Array}}...{{/loop}}       ← iterate over an array/dictionary
 ```
+
+`createarray` and `createdictionary` are block helpers: the new array or dictionary is the block context (`this`) and can be filled inside the block with `set`. `concatarrays` is also a block helper – the combined result is available in the block; arrays and dictionaries cannot be mixed. If the result is empty, the `{{else}}` block runs.
+
+### Removing entries: `removeitem` and `removekey`
+
+```
+{{#createarray}}
+{{set this 'Alpha'}}
+{{set this 'Beta'}}
+{{removeitem this 'Alpha'}}       ← remove value 'Alpha' from the list
+{{#each this}}{{this}} {{/each}}
+{{/createarray}}
+
+{{removekey Dictionary 'mykey' 0}}   ← remove a key from a dictionary
+```
+
+`removeitem` expects exactly two arguments (list, value) and works on `List<object>` (e.g. from `createarray`). `removekey` expects three arguments (dictionary, key, value) – the third is not evaluated, but must be passed. Only a real `Dictionary<string, object>` (e.g. from external data) is compatible – the dictionaries produced by `createdictionary` and `jsontodictionary` use other types and cause an error message with `removekey`.
 
 ### Retrieve array entry as block: `lookupblock`
 
-`lookupblock` is like `lookup` but passes the entry as an object into a template block:
+`lookupblock` is like `lookup` but passes the entry as an object into a template block. It supports arrays, lists, match groups and dictionaries (key access); if the entry does not exist, the `{{else}}` block runs:
 
 ```
-{{#use (createarray)}}
+{{#createarray}}
 {{set this 'Alpha'}}
 {{set this 'Beta'}}
 {{#lookupblock this 0}}
 First entry: {{.}}
 {{/lookupblock}}
-{{/use}}
+{{/createarray}}
 ```
 
 ---
 
 ## Flying
 
-> ⚠️ Only works when **no pilot** is controlling the ship and the **engines are switched on**.
+> ⚠️ Game behavior: movement only when **no pilot** is controlling the ship and the **engines are switched on**.
 
 ```
-{{moveto 1000 200 -500}}    ← Fly to world position (X Y Z)
+{{moveto 1000 200 -500}}    ← Fly toward direction/vector (X Y Z)
 {{moveforward 10}}          ← Fly forward at speed 10
-{{movestop}}                ← Stop
+{{movestop}}                ← Stop movement
 ```
+
+> The tags additionally output a control text on the LCD (e.g. `move to (…)`). `moveto` accepts either three numbers (X Y Z) or a vector data record as a single argument.
 
 ---
 
@@ -2871,13 +3708,17 @@ Access the savegame's `global.db` SQLite database:
 
 ```
 {{#db 'Entities' 5 '+name'}}
-{{name}} ({{entityid}})
+{{#each this}}
+{{Entities.name}} ({{Entities.entityid}})
+{{/each}}
 {{/db}}
 ```
 
-**Syntax:** `{{#db QueryName [Top] [OrderBy] [AdditionalWhereAnd] [Parameter]}}`
+> The block context of `db` is the **list** of all result rows – the rows only become individually reachable through `{{#each this}}`. Each row is grouped by table name, so columns are addressed as `{{TableName.ColumnName}}` (e.g. `{{Entities.name}}`). `Top` defaults to 100; if the query returns no rows, the `{{else}}` block runs.
 
-**Predefined queries:**
+**Syntax:** `{{#db QueryName [Top] [OrderBy] [AdditionalWhereAnd] [Parameter]}}` – `OrderBy` as `'+Column'` or `'-Column'`; further `[Parameter]` arguments are available in the SQL as `@1`, `@2`, …
+
+**Predefined queries** (non-elevated scripts can only use the player queries; in elevated scripts `Entities` is additionally available as an extended version):
 
 | Query | Contents |
 |-------|---------|
@@ -2904,6 +3745,7 @@ Use [SQLiteBrowser](https://sqlitebrowser.org/) to explore the `global.db` and a
 ### Example predefined queries
 
 **Entities:**
+
 ```sql
 SELECT * FROM Structures 
 JOIN Entities ON Structures.entityid = Entities.entityid
@@ -2913,6 +3755,7 @@ WHERE (isremoved = 0 AND (facgroup = 0 OR facgroup = 1) AND (facid = @PlayerId O
 ```
 
 **PlayerData:**
+
 ```sql
 SELECT * FROM PlayerData 
 JOIN Entities ON Entities.entityid = PlayerData.entityid
@@ -3002,14 +3845,22 @@ File not found
 File content
 {{/writefile}}
 
+{{#writefile @root.MainScriptPath 'protocol.txt' true}}
+Append (content is appended instead of overwriting)
+{{/writefile}}
+
 {{#fileexists @root.MainScriptPath 'config.txt'}}
 File exists!
 {{/fileexists}}
 
 {{#filelist @root.MainScriptPath '*.hbs' true}}
+{{#each this}}
 {{this}}
+{{/each}}
 {{/filelist}}
 ```
+
+Parameters: `{{#writefile dir filename [append]}}` – `append` (default `false`) appends the content to the file. `filelist` passes the list of file names as the block context (access via `{{#each this}}`); the third argument enables the recursive search.
 
 ### Send message to player: `sendmessagetoplayer`
 
@@ -3037,13 +3888,26 @@ The inner block is rendered as the message text. `PlayerId` is the numeric entit
 Extended permissions for scripts running in SaveGame directories or on admin structures:
 
 ```
-{{lockdevice E.S 'MyContainer'}}
-{{additems Container 4297 100}}        ← Add 100x IronOre
-{{removeitems Container 4297 50}}      ← Remove 50x IronOre
-{{replaceblocks Entity '4297' 0}}      ← Remove block (0 = delete)
-{{settype Block TypeId}}               ← Change block type (SaveGame only)
-{{setdamage Block 100}}                ← Set damage (SaveGame only)
+{{#lockdevice E.S 2 6 0}}             ← lock a device (block helper; x y z or block data record)
+Device is locked
+{{else}}
+Another script holds the device lock
+{{/lockdevice}}
+
+{{#devices E.S 'Container*'}}
+{{additems this 4297 100}}            ← add 100x IronOre (this = block of the container)
+{{removeitems this 4297 50}}          ← remove 50x IronOre
+{{/devices}}
+
+{{#replaceblocks Entity '4297' 0}}    ← replace blocks with item ID 4297 by block 0 (= delete)
+{{CheckedBlocks}} / {{TotalBlocks}} blocks processed
+{{/replaceblocks}}
+
+{{settype Block TypeId}}              ← change block type (SaveGame only)
+{{setdamage Block 100}}               ← set damage (SaveGame only)
 ```
+
+> `lockdevice` only takes effect every `DeviceLockOnlyAllowedEveryXCycles` cycles. For `additems`/`removeitems` the container must be a block data record (e.g. `this` from `{{#devices}}` or `{{#block}}`). `replaceblocks` needs the entity data of the target structure (elevated).
 
 ---
 
@@ -3189,7 +4053,34 @@ Methods: `MoveForward(speed)`, `MoveTo(direction)`, `MoveStop()`, `GetCurrent()`
 
 Methods: `GlobalToStructPos(pos)`, `StructToGlobalPos(pos)`, `GetCurrent()`
 
-### `ICsScriptFunctions` — C# Helper Functions (`root.CsRoot`)
+### `IPlayerData` - Player Data
+
+| Property | Description |
+|----------|-------------|
+| `Id` | Player ID |
+| `Name` | Player name |
+| `Health` / `HealthMax` | Health |
+| `Oxygen` / `OxygenMax` | Oxygen |
+| `Stamina` / `StaminaMax` | Stamina |
+| `Food` / `FoodMax` | Food |
+| `BodyTemp` | Body temperature |
+| `Radiation` | Radiation level |
+| `Credits` | Credits |
+| `ExperiencePoints` | Experience points |
+| `Kills` / `Died` | Statistics |
+| `FactionData` / `FactionRole` | Faction data |
+| `Origin` | Origin byte |
+| `Bag` / `Toolbar` | Inventory (list of item stacks) |
+| `IsPilot` | Currently pilot? |
+| `DrivingEntity` / `CurrentStructure` | Current entity |
+| `SteamId` / `SteamOwnerId` | Steam IDs |
+| `HomeBaseId` | Home base ID |
+| `Ping` | Ping in ms |
+| `UpgradePoints` | Upgrade points |
+
+Methods: `Teleport(pos)`, `Teleport(playfieldName, pos, rot)`
+
+### `ICsScriptFunctions` - C# Helper Functions (`root.CsRoot`)
 
 | Method | Description |
 |--------|-------------|
@@ -3228,6 +4119,20 @@ SaveGame scripts (in `[SaveGame]\Mods\EmpyrionScripting\Scripts\`) use `IScriptS
 | `MainScriptPath` | Path to the scripts directory |
 | `ModApi` | Access to the Mod API |
 | `ScriptPath` | Path of the current script |
+
+```csharp
+using EmpyrionScripting.Interface;
+
+public class MySaveGameScript
+{
+    public static void Run(IScriptSaveGameRootData root)
+    {
+        // Fetching the player list from the database is possible here
+        var modApi = root.ModApi;
+        // ... extended functions
+    }
+}
+```
 
 ### Complete C# Script Example
 
@@ -3437,6 +4342,12 @@ Configuration path: `[SaveGame]\Mods\EmpyrionScripting\Configuration.json` (sect
 | `Deconstruct` | Blocks designated for deconstruction |
 | `Gardeners` | Gardener NPCs |
 
+**Blocks to delete for the Deconstruct script:**
+
+```
+"RemoveBlocks" = ",ContainerUltraRare,AlienContainer,AlienContainerRare,..."
+```
+
 Lists begin and end with a comma so they can be combined with `concat`:
 
 ```
@@ -3512,36 +4423,41 @@ Lists begin and end with a comma so they can be combined with `concat`:
 
 | Function | Description |
 |----------|-------------|
-| `{{concat a b c}}` | Concatenate values |
+| `{{concat a b c}}` | Concatenate values; when an array is passed, the helper uses the **next** argument as the separator |
 | `{{substring text 0 10}}` | Substring from index 0, max 10 chars |
 | `{{replace text 'old' 'new'}}` | Replace text |
-| `{{split text ',' true}}` | Split text, remove empty entries |
 | `{{trim text}}` | Remove whitespace/chars from edges |
-| `{{startswith text 'abc'}}` | Does text start with 'abc'? |
+| `{{startswith text 'abc'}}` | Does text start with 'abc'? (the `[ignoreCase]` parameter is ignored by the helper) |
 | `{{endsswith text 'xyz'}}` | Does text end with 'xyz'? (note: double 's' is intentional) |
-| `{{chararray text}}` | Text as character array |
-| `{{selectlines text 0 5}}` | Lines 0–5 from text |
+| `{{#split text ',' true}}…{{/split}}` | Split text (block helper, array in the block context) |
+| `{{#chararray text}}…{{/chararray}}` | Text as character array (block helper) |
+| `{{#selectlines MaxLines Start Count}}.{{/selectlines}}` | Trim block output: only if the block delivers more than `MaxLines` lines, exactly `Count` lines starting from line `Start` are output |
 | `{{format data '0.00'}}` | Formatted output |
 | `{{i18n Key 'English'}}` | Item name in specified language |
 
 ### Position functions
 
+Both helpers are block helpers – the result is available in the block context (`{{.}}` or `{{x}}` `{{y}}` `{{z}}`):
+
 ```
-{{structtoglobalpos E.S (vector 10 0 5)}}    ← Structure pos → World coordinates
-{{globaltostructpos E.S GlobalPos}}           ← World coordinates → Structure pos
+{{#structtoglobalpos E.S 10 0 5}}{{.}}{{/structtoglobalpos}}           ← structure position → world coordinates
+{{#globaltostructpos E.S 100 200 -500}}{{.}}{{/globaltostructpos}}    ← world coordinates → structure position
+{{#globaltostructpos E.S 100 200 -500}}{{x}}|{{y}}|{{z}}{{/globaltostructpos}}
 ```
+
+`globaltostructpos` expects four arguments (structure and three world coordinates).
 
 ### Block and texture functions
 
 ```
-{{#use (block E.S 10 0 5)}}
+{{#block E.S 10 0 5}}
   Block at position 10/0/5: {{Type}}
-{{/use}}
+{{/block}}
 
-{{gettexture Block 'T'}}             ← Get texture ID of top face (T=Top, B=Bottom, N/S/W/E)
-{{settexture Block 123 'T,B'}}       ← Set texture on top and bottom face
-{{getcolor Block 'T'}}               ← Get color ID of top face
-{{setcolor Block 5 'N,S'}}           ← Set color on north and south face
+{{#gettexture Block 'T'}}{{.}}{{/gettexture}}      ← read texture ID of top face (T=Top, B=Bottom, N/S/W/E)
+{{settexture Block 123 'T,B'}}                     ← set texture on top and bottom face
+{{#getcolor Block 'T'}}{{.}}{{/getcolor}}           ← read color ID of top face
+{{setcolor Block 5 'N,S'}}                          ← set color ID on north and south face
 
 {{setlockcode Block 1234}}           ← Set lock code on a container/device
 
@@ -3549,23 +4465,65 @@ Lists begin and end with a comma so they can be combined with `concat`:
 {{/blocks}}
 ```
 
+> `gettexture` and `getcolor` are block helpers (result in the block context), `settexture` and `setcolor` are inline helpers. `setcolor` sets the **color ID** of the block – for LCD text colors see the next section.
+
 ### Directly control LCDs
+
+All tags in this section expect the **block data record** of the LCD as first argument (e.g. `this` from `{{#devices}}`):
 
 ```
 {{#devices E.S 'DisplayPanel'}}
 {{settext this 'Hello World!'}}
-{{setcolor this 'ff0000'}}
 {{setbgcolor this '000000'}}
 {{setfontsize this 20}}
 {{/devices}}
 
-{{gettext LcdDevice}}                ← Read text of an LCD
-{{settext LcdDevice 'Text'}}         ← Set text
-{{settextblock LcdDevice}}           ← Set text from nested block
-{{setcolor LcdDevice 'ff0000'}}      ← Set text color (RGB hex)
-{{setbgcolor LcdDevice '000000'}}    ← Set background color (RGB hex)
-{{setfontsize LcdDevice 20}}         ← Set font size on LCD device directly
+{{#gettext LcdBlock}}{{.}}{{/gettext}}        ← read text of an LCD (block helper)
+{{settext LcdBlock 'Text'}}                   ← set text
+{{#settextblock LcdBlock}}Text from the block directly onto the LCD{{/settextblock}}
+{{setbgcolor LcdBlock '000000'}}              ← set background color (RGB hex)
+{{setfontsize LcdBlock 20}}                   ← set font size directly
 ```
+
+In the text of `settext`/`settextblock` format codes are allowed: `[c][ff0000]…[-][/c]` (text color), `[b]`/`[/b]` (bold), `[i]`/`[/i]` (italic), `[u]`/`[/u]` (underlined).
+
+> ⚠️ `setcolor` is registered twice (blocks and LCDs) – currently the block variant wins, which sets a numeric **color ID**. For LCD text colors use the format codes or the `{{color 'rrggbb'}}` tags in the script content instead.
+
+### Item ID conversion
+
+```
+{{toid 'IronOre;CobaltOre'}}           ← Names → IDs (separated by ';' or ',')
+{{toname '4297;4298'}}                 ← IDs → Names
+
+{{configid 'IronOre'}}                 ← Config ID for item name
+{{configattr 4297 'Mass'}}             ← Attribute value for item ID
+{{configattrbyname 'IronOre' 'Mass'}}  ← Attribute value for item name
+```
+
+All five are inline helpers. Unknown names/IDs are silently skipped.
+
+**Configuration data record in a block:** `configbyid` and `configbyname` provide the complete config entry (ECF attributes) as block context:
+
+```
+{{#configbyname 'IronOre'}}
+ECF block: {{Name}}
+{{#each Attr}}
+{{Name}} = {{Value}}
+{{/each}}
+{{else}}
+Name not found
+{{/configbyname}}
+
+{{#configbyid 4297}}
+{{Name}} – mass {{Values.Mass}}
+{{else}}
+ID not found
+{{/configbyid}}
+```
+
+The block context is the ECF block: `{{Name}}` (ECF block name), `{{Attr}}` (list of all attributes with `Name`/`Value`, e.g. via `{{#each Attr}}`) and `{{Values.AttributeName}}` (direct access to an attribute value).
+
+`resourcesforid` is a block helper and returns the recipe (see section below).
 
 ### Recipe resources: `resourcesforid`
 
@@ -3576,7 +4534,7 @@ Targets:LCD Recipes
 Recipe for {{configattr 4297 'Name'}}:
 {{#resourcesforid 4297}}
 {{#each this}}
-- {{this}}x {{configattr @key 'Name'}} (ID: {{@key}})
+- {{Value}}x {{configattr Key 'Name'}} (ID: {{Key}})
 {{/each}}
 {{else}}
 No resources found.
@@ -3585,24 +4543,243 @@ No resources found.
 
 Notes:
 - Amounts are numeric (double) and may contain fractions (for components calculated per output).
-- Inside the block the context is the dictionary collection; therefore use `{{#each this}}` to iterate and access `@key`/`this`.
+- Inside the block the context is the dictionary `resource-ID => amount`; `{{#each this}}` iterates the entries, where `{{Key}}` is the resource ID and `{{Value}}` the amount.
 
-### Item ID conversion
+---
 
-```
-{{#toid 'IronOre;CobaltOre'}}         ← Names → IDs
-...
-{{/toid}}
+### Helper Reference (complete)
 
-{{#toname '4297;4298'}}               ← IDs → Names
-...
-{{/toname}}
+All 145 Handlebars tags at a glance (144 unique names – `setcolor` is registered twice; `gameticks` is a data value, not a registered helper). **Type:** block helpers are called as `{{#tag}}…{{/tag}}`, inline helpers as `{{tag …}}`. **Elevated ✅:** only works in elevated scripts (otherwise an error is output); ⚠️ = only usable with restrictions (details in the respective section); SaveGame = only available in SaveGame scripts.
 
-{{configid 'IronOre'}}                ← Config ID for item name
-{{configattr 4297 'Mass'}}            ← Attribute for item ID
-{{configattrbyname 'IronOre' 'Mass'}} ← Attribute for item name
-{{resourcesforid 4297}}               ← Recipe resources for item
-```
+### Blocks & devices
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `devices` | Block |  | `{{#devices structure names}}` |
+| `devicesoftype` | Block |  | `{{#devicesoftype structure types}}` |
+| `block` | Block |  | `{{#block structure x y z}}` |
+| `blocks` | Block |  | `{{#blocks structure fromX fromY fromZ toX toY toZ}}` |
+| `setactive` | Inline |  | `{{setactive block\|device active}}` |
+| `setlockcode` | Inline |  | `{{setlockcode block\|device code}}` |
+| `gettexture` | Block |  | `{{#gettexture block 'T\|B\|N\|S\|W\|E'}}` |
+| `settexture` | Inline |  | `{{settexture block textureid [pos]}}` |
+| `getcolor` | Block |  | `{{#getcolor block 'T\|B\|N\|S\|W\|E'}}` |
+| `setcolor` | Inline |  | `{{setcolor block colorid [pos]}}` |
+
+### Automation
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `islocked` | Block |  | `{{#islocked structure device\|x y z}}` |
+| `lockdevice` | Block | ✅ | `{{#lockdevice structure device\|x y z}}` |
+| `additems` | Inline | ✅ | `{{additems container itemid count}}` |
+| `removeitems` | Inline | ✅ | `{{removeitems container itemid maxcount}}` |
+| `trashcontainer` | Inline |  | `{{trashcontainer structure containername}}` |
+| `move` | Block |  | `{{#move item structure names [max]}}` |
+| `harvest` | Block |  | `{{#harvest structure devices target gx gy gz [removeDeadPlants]}}` |
+| `pickupplants` | Block |  | `{{#pickupplants structure devices target gx gy gz [removeDeadPlants]}}` |
+| `replantplants` | Block |  | `{{#replantplants structure target}}` |
+| `fill` | Block |  | `{{#fill item structure 'Oxygen\|Fuel\|Pentaxid' [max]}}` |
+| `deconstruct` | Block |  | `{{#deconstruct entity containers [corePrefix] [removeItemIds]}}` |
+| `recycle` | Block |  | `{{#recycle entity containers [corePrefix] [removeItemIds]}}` |
+| `replaceblocks` | Block | ✅ | `{{#replaceblocks entity removeItemIds replaceId}}` |
+
+### Display
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `intervall` | Block |  | `{{#intervall cycles}}` |
+| `scroll` | Block |  | `{{#scroll lines delay [step]}}` |
+| `selectlines` | Block |  | `{{#selectlines lines from [to]}}` |
+| `color` | Inline |  | `{{color 'rrggbb'}}` |
+| `bgcolor` | Inline |  | `{{bgcolor 'rrggbb'}}` |
+| `fontsize` | Inline |  | `{{fontsize size}}` |
+
+### Entity access
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `entitybyname` | Block | ⚠️ | `{{#entitybyname name [maxdistance]}}` |
+| `entitiesbyname` | Block | ⚠️ | `{{#entitiesbyname 'name;name*' [maxdistance] [types]}}` |
+| `entitiesbyid` | Block |  | `{{#entitiesbyid 'id1;id2'}}` |
+| `entitybyid` | Block |  | `{{#entitybyid id}}` |
+| `globaltostructpos` | Block |  | `{{#globaltostructpos structure vector\|x y z}}` |
+| `structtoglobalpos` | Block |  | `{{#structtoglobalpos structure vector\|x y z}}` |
+| `movestop` | Inline |  | `{{movestop}}` |
+| `moveto` | Inline |  | `{{moveto vector}}` / `{{moveto x y z}}` |
+| `moveforward` | Inline |  | `{{moveforward speed}}` |
+
+### Items & config
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `configattr` | Inline |  | `{{configattr id attrname}}` |
+| `configattrbyname` | Inline |  | `{{configattrbyname name attrname}}` |
+| `configid` | Inline |  | `{{configid name}}` |
+| `configbyid` | Block |  | `{{#configbyid id}}` |
+| `configbyname` | Block |  | `{{#configbyname name}}` |
+| `resourcesforid` | Block |  | `{{#resourcesforid id}}` |
+| `items` | Block |  | `{{#items structure names}}` |
+| `getitems` | Block |  | `{{#getitems structure names}}` |
+| `itemlist` | Block |  | `{{#itemlist list ids}}` |
+| `itemlistarray` | Block |  | `{{#itemlistarray list ids}}` |
+| `maptoid` | Inline |  | `{{maptoid names}}` |
+| `orderbylist` | Block |  | `{{#orderbylist list ids}}` |
+
+### LCD
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `settext` | Inline |  | `{{settext lcdBlock text}}` |
+| `settextblock` | Block |  | `{{#settextblock lcdBlock}}` |
+| `gettext` | Block |  | `{{#gettext lcdBlock}}` |
+| `setfontsize` | Inline |  | `{{setfontsize lcdBlock size}}` |
+| `setcolor` | Inline |  | `{{setcolor lcdBlock 'rrggbb'}}` – registered twice - the block variant currently wins |
+| `setbgcolor` | Inline |  | `{{setbgcolor lcdBlock 'rrggbb'}}` |
+
+### Lights
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `lights` | Block |  | `{{#lights structure names}}` |
+| `lightcolor` | Inline |  | `{{lightcolor light 'rrggbb'}}` |
+| `lightblink` | Inline |  | `{{lightblink light interval length offset}}` |
+| `lightintensity` | Inline |  | `{{lightintensity light intensity}}` |
+| `lightrange` | Inline |  | `{{lightrange light range}}` |
+| `lightspotangle` | Inline |  | `{{lightspotangle light spotangle}}` |
+| `lighttype` | Inline |  | `{{lighttype light type}}` |
+
+### Signals
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `signalevents` | Block |  | `{{#signalevents 'name1;name2'}}` |
+| `triggerifsignalgoes` | Block |  | `{{#triggerifsignalgoes 'name1;name2' state}}` |
+| `signals` | Block |  | `{{#signals structure names}}` |
+| `getsignal` | Block |  | `{{#getsignal structure name}}` |
+| `setswitch` | Inline |  | `{{setswitch structure name state}}` |
+| `getswitch` | Block |  | `{{#getswitch structure name}}` |
+| `getswitches` | Block |  | `{{#getswitches structure 'name1;name2'}}` |
+| `stopwatch` | Block |  | `{{#stopwatch startsignal stopsignal [resetsignal]}}` |
+
+### Teleporters
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `teleporters` | Block |  | `{{#teleporters structure names}}` |
+| `setteleporter` | Inline | ✅ | `{{setteleporter structure name destination}}` |
+| `setteleporterdevicename` | Inline | ✅ | `{{setteleporterdevicename structure name devicename}}` |
+| `setteleportertarget` | Inline | ✅ | `{{setteleportertarget structure name target}}` |
+| `setteleporterplayfield` | Inline | ✅ | `{{setteleporterplayfield structure name playfield}}` |
+| `setteleporterorigin` | Inline | ✅ | `{{setteleporterorigin structure name origin}}` |
+| `teleportplayer` | Inline | ⚠️ | `{{teleportplayer player device\|toPos\|x y z [playfieldName]}}` |
+
+### Dialog & chat
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `dialog` | Block |  | `{{#dialog player\|id\|signal title body buttons [...]}}` |
+| `dialogbox` | Block |  | `{{#dialogbox player\|id\|signal}}…{{else}}title/body/buttons{{/dialogbox}}` |
+| `chatbysignal` | Block |  | `{{#chatbysignal signalname sender}}` |
+| `chat` | Inline |  | `{{chat sender text}}` |
+| `chatglobal` | Inline | ✅ | `{{chatglobal sender text}}` |
+| `chatserver` | Inline | ✅ | `{{chatserver sender text}}` |
+| `chatplayer` | Inline | ✅ | `{{chatplayer playerId sender text}}` |
+| `chatfaction` | Inline | ✅ | `{{chatfaction factionId sender text}}` |
+
+### Logic
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `if` | Block |  | `{{#if value}}…{{else}}…{{/if}}` |
+| `ok` | Block |  | `{{#ok value}}…{{else}}…{{/ok}}` (alias of `if`) |
+| `not` | Inline |  | `{{not value}}` |
+| `test` | Block |  | `{{#test value 'eq\|neq\|le\|leq\|ge\|geq\|in' compare}}` |
+| `regex` | Block |  | `{{#regex value pattern}}` |
+
+### Loops & sorting
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `steps` | Block |  | `{{#steps start end [step] [delay]}}` |
+| `loop` | Block |  | `{{#loop array/dictionary}}` |
+| `sortedeach` | Block |  | `{{#sortedeach array '[+/-f1,+f2]' [reverse]}}` |
+| `sort` | Block |  | `{{#sort array '[+/-f1,+f2]' [reverse]}}` |
+| `orderedeach` | Block |  | `{{#orderedeach array '+/-f1,-f2'}}` |
+| `order` | Block |  | `{{#order array '+/-f1,-f2'}}` |
+
+### Math
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `vector` | Block |  | `{{#vector x y z}}` |
+| `math` | Block |  | `{{#math lvalue op rvalue [digits]}}` |
+| `calc` | Inline |  | `{{calc lvalue op rvalue [digits]}}` |
+| `min` | Inline |  | `{{min a b}}` |
+| `max` | Inline |  | `{{max a b}}` |
+| `int` | Inline |  | `{{int value}}` |
+| `abs` | Inline |  | `{{abs value}}` |
+| `distance` | Inline |  | `{{distance vectorA vectorB [format]}}` |
+
+### Data & JSON
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `gameticks` | - |  | `{{gameticks}}` data value (root context only), not a registered helper |
+| `datetime` | Inline |  | `{{datetime [format] [utcoffset]}}` |
+| `random` | Block |  | `{{#random start end}}` |
+| `use` | Block |  | `{{#use data}}` |
+| `set` | Inline |  | `{{set key data}}` / `{{set array value}}` / `{{set dict key value}}` |
+| `setcache` | Inline |  | `{{setcache key data}}` |
+| `createdictionary` | Block |  | `{{#createdictionary}}` |
+| `removekey` | Inline |  | `{{removekey dictionary key value}}` |
+| `createarray` | Block |  | `{{#createarray}}` |
+| `removeitem` | Inline |  | `{{removeitem list value}}` |
+| `lookup` | Inline |  | `{{lookup array/dictionary index/key}}` |
+| `lookupblock` | Block |  | `{{#lookupblock array index}}` |
+| `concatarrays` | Block |  | `{{#concatarrays array1 [array2 …]}}` |
+| `setblock` | Block |  | `{{#setblock key}}` / `{{#setblock array}}` / `{{#setblock dict key}}` |
+| `setcacheblock` | Block |  | `{{#setcacheblock key}}` |
+| `split` | Block |  | `{{#split string separator [removeEmpty] [trimChars]}}` |
+| `jsontodictionary` | Block |  | `{{#jsontodictionary string}}` |
+| `fromjson` | Block |  | `{{#fromjson string}}` |
+| `tojson` | Inline |  | `{{tojson object}}` |
+| `trim` | Inline |  | `{{trim string [trimChars]}}` |
+| `concat` | Inline |  | `{{concat a1 a2 …}}` |
+| `substring` | Inline |  | `{{substring text startIndex [length]}}` |
+| `replace` | Inline |  | `{{replace text find replaceTo}}` |
+| `startswith` | Inline |  | `{{startswith text starts [ignoreCase]}}` |
+| `endsswith` | Inline |  | `{{endsswith text ends [ignoreCase]}}` (name with a doubled "s") |
+| `chararray` | Block |  | `{{#chararray text}}` |
+| `external` | Block |  | `{{#external data [args]}}` |
+
+### Formatting
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `i18n` | Inline |  | `{{i18n key\|id [language]}}` |
+| `toid` | Inline |  | `{{toid 'name;name2'}}` |
+| `toname` | Inline |  | `{{toname 'id;id2'}}` |
+| `format` | Inline |  | `{{format data 'format'}}` |
+| `bar` | Inline |  | `{{bar data min max length [char] [bgchar] 'l\|r'}}` |
+
+### Database
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `db` | Block |  | `{{#db queryname [top] [orderBy] [additionalWhereAnd] [parameters]}}` |
+
+### SaveGame scripts
+
+| Helper | Type | Elevated | Signature |
+|---|---|---|---|
+| `fileexists` | Block | SaveGame | `{{#fileexists dir filename}}` |
+| `filelist` | Block | SaveGame | `{{#filelist dir filename [recursive]}}` |
+| `readfile` | Block | SaveGame | `{{#readfile dir filename}}` |
+| `writefile` | Block | SaveGame | `{{#writefile dir filename [append]}}` |
+| `sendmessagetoplayer` | Block | SaveGame | `{{#sendmessagetoplayer playerId}}` |
+| `setdamage` | Inline | SaveGame | `{{setdamage block damage}}` |
+| `settype` | Inline | SaveGame | `{{settype block typeid}}` |
 
 ---
 
