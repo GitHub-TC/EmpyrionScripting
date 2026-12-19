@@ -74,7 +74,7 @@ namespace EmpyrionScripting
             var languagePos = LocalisationData["KEY"].IndexOf(language);
             return languagePos == -1 || languagePos >= i18nData.Count
                 ? i18nData.Count >= 1
-                    ? i18nData[0] // Fallback Engisch
+                    ? i18nData[0] // Fallback Englisch
                     : RemoveFormats(name)
                 : string.IsNullOrEmpty(i18nData[languagePos]) ? i18nData[0] : i18nData[languagePos];
         }

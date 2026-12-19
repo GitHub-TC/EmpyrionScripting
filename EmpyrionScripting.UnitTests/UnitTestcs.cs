@@ -339,7 +339,7 @@ namespace EmpyrionScripting.UnitTests
         }
 
         [TestMethod]
-        public void TestMethodCsAssemlbyReturn()
+        public void TestMethodCsAssemblyReturn()
         {
             EmpyrionScripting.SaveGameModPath = ".";
 

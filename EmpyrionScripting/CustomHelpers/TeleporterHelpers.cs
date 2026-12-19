@@ -148,7 +148,7 @@ namespace EmpyrionScripting.CustomHelpers
                 if (toBlock == null && !root.IsElevatedScript) { output.Write("teleportplayer to pos only allowed in elevated scripts"); return; }
 
                 var toPos         = arguments.Get(1) as Vector3?;
-                var playfieldName = arguments.Get(toPos.HasValue ? 2 : 4)?.ToString();
+                var playfieldName = arguments.Get(toBlock != null || toPos.HasValue ? 2 : 4)?.ToString();
                 if (!string.IsNullOrEmpty(playfieldName) && !root.IsElevatedScript) { output.Write("teleportplayer to playfield only allowed in elevated scripts"); return; }
 
                 if(toBlock != null)

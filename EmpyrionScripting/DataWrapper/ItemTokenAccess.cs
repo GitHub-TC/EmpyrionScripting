@@ -14,15 +14,16 @@ namespace EmpyrionScripting
                 .ToHashSet()
         );
 
-        public static int TokenIdSeperator = 100000;
+        public static int TokenIdSeparator = 100000;
 
-        public static int ItemId(this int itemId) => itemId % TokenIdSeperator;
-        public static int TokenId(this int itemId) => itemId / TokenIdSeperator;
-        public static bool IsToken(this int itemId) => itemId >= TokenIdSeperator;
+
+        public static int ItemId(this int itemId) => itemId % TokenIdSeparator;
+        public static int TokenId(this int itemId) => itemId / TokenIdSeparator;
+        public static bool IsToken(this int itemId) => itemId >= TokenIdSeparator;
 
         public static int CreateId(this ItemStack item) 
             => TokenItemIds.Value.Contains(item.id)
-            ? item.id + item.ammo * TokenIdSeperator
+            ? item.id + item.ammo * TokenIdSeparator
             : item.id;
     }
 }

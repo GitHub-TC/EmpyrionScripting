@@ -174,7 +174,7 @@ namespace EmpyrionScripting.CustomHelpers
                 var containerPos = structure.GetCurrent().GetDevicePositions(containerName).FirstOrDefault();
                 var container    = structure.GetCurrent().GetDevice<IContainer>(containerName);
 
-                if (container == null) throw new HandlebarsException("{{trashcontainer}} conatiner not found '" + containerName + "'");
+                if (container == null) throw new HandlebarsException("{{trashcontainer}} container not found '" + containerName + "'");
 
                 using var locked = CreateWeakDeviceLock(root, root.GetCurrentPlayfield(), structure.GetCurrent(), containerPos);
                 if (!locked.Success)
@@ -732,7 +732,7 @@ namespace EmpyrionScripting.CustomHelpers
                     var salary = container.GetTotalItems(EmpyrionScripting.Configuration.Current.GardenerSalary.ItemId);
                     if (salary < amount)
                     {
-                        output.WriteLine($"Not enougth salary for gardener: {amount} of {EmpyrionScripting.Configuration.Current.GardenerSalary.ItemName}");
+                        output.WriteLine($"Not enough salary for gardener: {amount} of {EmpyrionScripting.Configuration.Current.GardenerSalary.ItemName}");
                         options.Inverse(output, harvestInfo);
                         
                         return;
@@ -1094,12 +1094,12 @@ namespace EmpyrionScripting.CustomHelpers
                 {
                     root.GetPersistendData().TryRemove(root.ScriptId, out _);
                     options.Inverse(output, context);
-                    output.WriteLine($"Not enougth salary for {operationDescription} in '{firstTarget}': {salaryCount} of {salary.ItemName}[{salary.ItemId}] costs: {salary.Amount} per {EmpyrionScripting.Configuration.Current.AmountPerNumberOfBlocks} blocks");
+                    output.WriteLine($"Not enough salary for {operationDescription} in '{firstTarget}': {salaryCount} of {salary.ItemName}[{salary.ItemId}] costs: {salary.Amount} per {EmpyrionScripting.Configuration.Current.AmountPerNumberOfBlocks} blocks");
                     return false;
                 }
             }
 
-            EmpyrionScripting.Log($"{root.E.Name}/{root.E.Id} Ressource to first conatiner: {firstTarget}", LogLevel.Message);
+            EmpyrionScripting.Log($"{root.E.Name}/{root.E.Id} Ressource to first container: {firstTarget}", LogLevel.Message);
 
             var processBlockData = root.GetPersistendData().GetOrAdd(root.ScriptId + E.Id, K => new ProcessBlockData() {
                 Started     = DateTime.Now,

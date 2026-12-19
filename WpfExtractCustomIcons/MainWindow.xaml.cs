@@ -13,7 +13,7 @@ namespace WpfExtractCustomIcons
     /// </summary>
     public partial class MainWindow : Window
     {
-        public static int TokenIdSeperator = 100000;
+        public static int TokenIdSeparator = 100000;
 
         public IReadOnlyDictionary<string, int> BlockIdMapping { get; set; }
         public EcfFile BlocksConfig_Ecf { get; private set; }
@@ -35,7 +35,7 @@ namespace WpfExtractCustomIcons
             ItemsConfig_Ecf  = ReadEcf("ItemsConfig.ecf", true, B => { });
             TokenConfig_Ecf  = ReadEcf("TokenConfig.ecf", false, B => {
                 var idAttr = B.Values?.FirstOrDefault(A => A.Key == "Id");
-                if (idAttr != null && idAttr?.Value is int id) B.Values["Id"] = id * TokenIdSeperator;
+                if (idAttr != null && idAttr?.Value is int id) B.Values["Id"] = id * TokenIdSeparator;
             });
 
             BlocksConfig_Ecf.Blocks?.ForEach(B => CheckCustomIcon(B, BlocksConfig_Ecf.Blocks));

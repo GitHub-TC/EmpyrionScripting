@@ -78,7 +78,7 @@ namespace EmpyrionScripting
 
                     TokenById
                         .ForEach(block => {
-                            var id   = block.Key * ItemTokenAccess.TokenIdSeperator;
+                            var id   = block.Key * ItemTokenAccess.TokenIdSeparator;
                             var name = CustomHelpers.LcdHelpersExtension.FormatToPlainText((string)(block.Value.Values?.FirstOrDefault(attr => attr.Key == "Name").Value ?? string.Empty));
                             if (!map.ContainsKey(name)) map.Add(name, id);
                         });
@@ -100,7 +100,7 @@ namespace EmpyrionScripting
 
                     TokenById
                         .ForEach(block => {
-                            var id   = block.Key * ItemTokenAccess.TokenIdSeperator;
+                            var id   = block.Key * ItemTokenAccess.TokenIdSeparator;
                             var name = CustomHelpers.LcdHelpersExtension.FormatToPlainText((string)(block.Value.Values?.FirstOrDefault(attr => attr.Key == "CustomIcon").Value ?? block.Value.Values?.FirstOrDefault(attr => attr.Key == "Name").Value ?? string.Empty));
                             if (!map.ContainsKey(id)) map.Add(id, name);
                         });

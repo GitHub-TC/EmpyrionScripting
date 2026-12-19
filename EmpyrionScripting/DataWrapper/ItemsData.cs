@@ -8,9 +8,9 @@ namespace EmpyrionScripting.DataWrapper
     public class ItemBase : IItemBase
     {
         public int Id { get; set; }
-        public int ItemId => Id % ItemTokenAccess.TokenIdSeperator;
-        public int TokenId => Id / ItemTokenAccess.TokenIdSeperator;
-        public bool IsToken => Id > ItemTokenAccess.TokenIdSeperator;
+        public int ItemId => Id % ItemTokenAccess.TokenIdSeparator;
+        public int TokenId => Id / ItemTokenAccess.TokenIdSeparator;
+        public bool IsToken => Id > ItemTokenAccess.TokenIdSeparator;
     }
 
     public class ItemsSource : ItemBase, IItemsSource

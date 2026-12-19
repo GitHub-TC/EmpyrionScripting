@@ -16,7 +16,7 @@ namespace EmpyrionScripting.CsHelper
 
         public string Bar(double data, double min, double max, int length, string barChar = null, string barBgChar = null)
         {
-            var len = (int)(length / (max - min) * data);
+            var len = max == min ? 0 : (int)(length / Math.Abs(max - min) * data);
 
             return string.Concat(Enumerable.Repeat(barChar   ?? EmpyrionScripting.Configuration.Current.BarStandardValueSign, Math.Max(0, Math.Min(length, len)))) +
                    string.Concat(Enumerable.Repeat(barBgChar ?? EmpyrionScripting.Configuration.Current.BarStandardSpaceSign, Math.Max(0, Math.Min(length, length - len))));
