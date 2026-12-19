@@ -107,7 +107,7 @@ if ($NotesFile) {
   Info "Changelog aus Datei: $NotesFile"
 } else {
   $notes = if ($commits) { ($commits -join "`r`n") } else { '' }
-  Set-Content -Path $notesPath -Value $notes -Encoding UTF8
+  [IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
   if ($notes) { Write-Host $notes }
   if (-not $Yes) {
     $mode = Read-Host 'Changelog verwenden? [J] ja  [N] leer  [E] in Notepad bearbeiten'
@@ -119,7 +119,7 @@ if ($NotesFile) {
     }
   }
 }
-Set-Content -Path $notesPath -Value $notes -Encoding UTF8
+[IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
 
 if (-not $Name) {
   if ($Yes) { $Name = "Version $newVersion" }
@@ -185,7 +185,7 @@ Info ("Staging: {0} Dateien, {1:N1} MB" -f $staged.Count, (($staged | Measure-Ob
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path $modDir -DestinationPath $zipPath
-Info "ZIP: $zipPath ({0:N1} MB)" -f ((Get-Item $zipPath).Length / 1MB)
+Info ("ZIP: {0} ({1:N1} MB)" -f $zipPath, ((Get-Item $zipPath).Length / 1MB))
 
 # Plausibilitaet: DLL-Version muss zur neuen Version passen
 $dllVersion = (Get-Item (Join-Path $modDir 'EmpyrionScripting.dll')).VersionInfo.ProductVersion
